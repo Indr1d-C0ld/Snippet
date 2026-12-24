@@ -5,9 +5,13 @@
 #
 #   sudo bash bot/deploy/install-bot.sh
 #
+# Codice, venv e .env sono di root: il servizio li legge ma non puo' modificarli.
+# Scrive solo in /var/lib/snippet-bot (StateDirectory).
+#
 # Il .env si prende da bot/.env (vedi bot/.env.example) alla prima installazione.
 # =============================================================================
 set -euo pipefail
+umask 022
 
 SRC="$(cd "$(dirname "$0")/.." && pwd)"          # .../bot
 OPT="/opt/snippet-bot"
@@ -22,27 +26,27 @@ python3 -c 'import sys, ast; ast.parse(open(sys.argv[1], encoding="utf-8").read(
 
 echo "== 1. Utente e file =="
 id "$SVCUSER" >/dev/null 2>&1 || useradd -r -s /usr/sbin/nologin -d "$OPT" "$SVCUSER"
-install -d -o "$SVCUSER" -g "$SVCUSER" -m 0750 "$OPT"
+install -d -o root -g "$SVCUSER" -m 0750 "$OPT"
 if [ -f "$OPT/snippet_bot.py" ] && ! cmp -s "$SRC/snippet_bot.py" "$OPT/snippet_bot.py"; then
   cp -p "$OPT/snippet_bot.py" "$OPT/snippet_bot.py.precedente"
   echo "   versione di prima in $OPT/snippet_bot.py.precedente"
 fi
-install -o "$SVCUSER" -g "$SVCUSER" -m 0644 "$SRC/snippet_bot.py" "$SRC/requirements.txt" "$OPT/"
+install -o root -g "$SVCUSER" -m 0644 "$SRC/snippet_bot.py" "$SRC/requirements.txt" "$OPT/"
 
 echo "== 2. .env =="
 if [ -f "$OPT/.env" ]; then
   echo "   $OPT/.env gia' presente: lasciato invariato"
 else
-  install -o "$SVCUSER" -g "$SVCUSER" -m 0600 "$SRC/.env" "$OPT/.env"
+  install -o root -g "$SVCUSER" -m 0640 "$SRC/.env" "$OPT/.env"
   echo "   copiato da $SRC/.env"
 fi
-chown "$SVCUSER:$SVCUSER" "$OPT/.env"; chmod 0600 "$OPT/.env"
+chown "root:$SVCUSER" "$OPT/.env"; chmod 0640 "$OPT/.env"
 
 echo "== 3. venv =="
 [ -x "$OPT/venv/bin/python" ] || python3 -m venv "$OPT/venv"
 "$OPT/venv/bin/pip" -q install -r "$OPT/requirements.txt"
 "$OPT/venv/bin/python" -c "import requests" && echo "   dipendenze ok"
-chown -R "$SVCUSER:$SVCUSER" "$OPT/venv"
+chown -Rh "root:$SVCUSER" "$OPT/venv"; chmod -R go-w "$OPT/venv"
 
 echo "== 4. systemd =="
 if [ -f "$UNIT" ] && ! cmp -s "$SRC/deploy/snippet-bot.service.sample" "$UNIT"; then

@@ -12,9 +12,15 @@
 #   DESTDIR=/tmp/prova              installa sotto questa cartella, senza root,
 #                                   senza systemd e senza cambiare proprietari
 #
-# config.php e .htaccess gia' presenti non vengono toccati. Prima di un
-# aggiornamento si copiano i dati (bin/snippet_backup.sh) e il codice; nessun
-# file viene cancellato.
+# Un aggiornamento rispetta le scelte gia' fatte sul server:
+#   - prima copia i dati (bin/snippet_backup.sh) e il codice;
+#   - i file nuovi prendono proprietario e gruppo di quelli installati, e le
+#     cartelle esistenti tengono i loro permessi;
+#   - config.php non si tocca; .htaccess si aggiorna solo se e' ancora quello di
+#     una versione precedente, senza modifiche;
+#   - unita' e timer gia' presenti restano come sono: un timer spento resta
+#     spento;
+#   - nessun file viene cancellato.
 # =============================================================================
 set -euo pipefail
 umask 022
@@ -31,6 +37,17 @@ if [ -z "$DESTDIR" ]; then
 fi
 as_web() { if [ -z "$DESTDIR" ]; then runuser -u "$WEB_USER" -- "$@"; else "$@"; fi; }
 own() { if [ -z "$DESTDIR" ]; then chown "$@"; fi; }
+new_dir() { [ -d "$1" ] || { install -d -m "$2" "$1"; own "$3" "$1"; }; }
+
+# a chi appartiene il codice: a chi appartiene gia', altrimenti a root
+OWNER="root:root"
+[ ! -f "$APP/lib.php" ] || OWNER="$(stat -c '%U:%G' "$APP/lib.php")"
+put() { install -m 0644 "$@"; }
+[ -n "$DESTDIR" ] || put() { install -o "${OWNER%:*}" -g "${OWNER#*:}" -m 0644 "$@"; }
+
+# deploy/htaccess.sample delle versioni gia' pubblicate (sha256)
+HTACCESS_OLD="774a9ea33f12662ec7aa2cfb27d68166097bdc37f8b217fdaa468c451a16a9e2
+cc4177395314dd56e282f9b6ecae0e0db25cac027edc9e3fa5d96618894ee4e1"
 
 echo "== 1. Requisiti =="
 # shellcheck disable=SC2016
@@ -45,7 +62,7 @@ php -r '
 echo "== 2. Copia di quello che c'e' =="
 if [ -f "$APP/lib.php" ]; then
   OLD="$DATA/codice-precedente-$(date +%Y%m%d-%H%M%S).tar.gz"
-  install -d -m 0750 "$DATA"
+  new_dir "$DATA" 0750 "$WEB_USER:$WEB_USER"
   (umask 077; tar -C "$APP" -czf "$OLD" .)
   echo "   codice: $OLD"
   # lo script nuovo legge la configurazione con il codice di prima, quindi il
@@ -59,19 +76,29 @@ else
 fi
 
 echo "== 3. File =="
-install -d -m 0755 "$APP" "$APP/bin"
-tar -C "$SRC/webapp" --exclude=config.php --exclude=.htaccess -cf - . | tar -C "$APP" --no-same-owner --no-same-permissions -xf -
-install -m 0644 "$SRC/schema.sql" "$APP/schema.sql"
-install -m 0644 "$SRC"/bin/*.php "$SRC"/bin/*.sh "$APP/bin/"
+new_dir "$APP" 0755 "$OWNER"
+new_dir "$APP/bin" 0755 "$OWNER"
+SAME=--no-same-owner; [ -n "$DESTDIR" ] || SAME=--same-owner
+# nell'archivio solo i file: con le cartelle, tar cambierebbe i permessi di
+# quelle che ci sono gia'
+while IFS= read -r d; do new_dir "$APP/$d" 0755 "$OWNER"; done < <(cd "$SRC/webapp" && find . -mindepth 1 -type d | sort)
+(cd "$SRC/webapp" && find . -type f ! -path ./config.php ! -path ./.htaccess -print0 \
+  | tar --null -T - --owner="${OWNER%:*}" --group="${OWNER#*:}" -cf -) \
+  | tar -C "$APP" "$SAME" --no-same-permissions -xf -
+put "$SRC/schema.sql" "$APP/schema.sql"
+put "$SRC"/bin/*.php "$SRC"/bin/*.sh "$APP/bin/"
+echo "   proprietario: $OWNER"
 if [ ! -f "$APP/.htaccess" ]; then
-  install -m 0644 "$SRC/deploy/htaccess.sample" "$APP/.htaccess"
+  put "$SRC/deploy/htaccess.sample" "$APP/.htaccess"
+elif grep -qxF "$(sha256sum < "$APP/.htaccess" | cut -d' ' -f1)" <<< "$HTACCESS_OLD"; then
+  put "$SRC/deploy/htaccess.sample" "$APP/.htaccess"
+  echo "   .htaccess aggiornato (era quello di una versione precedente, senza modifiche)"
 elif ! cmp -s "$SRC/deploy/htaccess.sample" "$APP/.htaccess"; then
   echo "   $APP/.htaccess e' diverso da deploy/htaccess.sample: lasciato com'e', confrontalo"
 fi
 
 echo "== 4. Dati e configurazione =="
-install -d -m 0750 "$DATA" "$DATA/attachments" "$DATA/logs"
-own "$WEB_USER:$WEB_USER" "$DATA" "$DATA/attachments" "$DATA/logs"
+for d in "$DATA" "$DATA/attachments" "$DATA/logs"; do new_dir "$d" 0750 "$WEB_USER:$WEB_USER"; done
 if [ -f "$APP/config.php" ] || [ -f "$(dirname "$APP")/config.php" ]; then
   echo "   config.php gia' presente: lasciato invariato"
 else
@@ -89,15 +116,23 @@ as_web php "$APP/bin/snippet_maintenance.php" --trash
 if [ -n "$DESTDIR" ]; then echo "FATTO (prova in $DESTDIR, senza systemd)."; exit 0; fi
 
 echo "== 6. Timer =="
+NEW=()
 for u in snippet-maintenance snippet-backup; do
+  [ -f "/etc/systemd/system/$u.timer" ] || NEW+=("$u.timer")
   for k in service timer; do
     to="/etc/systemd/system/$u.$k"
-    new="$(sed "s#/var/www/html/snippet#$APP#g; s#^\(User\|Group\)=www-data#\1=$WEB_USER#" "$SRC/deploy/$u.$k.sample")"
-    if [ -f "$to" ] && [ "$(cat "$to")" != "$new" ]; then cp -p "$to" "$to.precedente"; echo "   di prima: $to.precedente"; fi
-    printf '%s\n' "$new" > "$to"
+    unit="$(sed "s#/var/www/html/snippet#$APP#g; s#^\(User\|Group\)=www-data#\1=$WEB_USER#" "$SRC/deploy/$u.$k.sample")"
+    if [ ! -f "$to" ]; then
+      printf '%s\n' "$unit" > "$to"
+    elif [ "$(cat "$to")" != "$unit" ]; then
+      echo "   $to e' diverso dal modello: lasciato com'e'"
+    fi
   done
 done
 systemctl daemon-reload
-systemctl enable --now snippet-maintenance.timer snippet-backup.timer
-systemctl list-timers 'snippet-*' --no-pager
+# si accendono solo i timer appena creati: uno spento a mano resta spento
+[ ${#NEW[@]} -eq 0 ] || systemctl enable --now "${NEW[@]}"
+for u in snippet-maintenance snippet-backup; do
+  echo "   $u.timer: $(systemctl is-enabled "$u.timer" 2>/dev/null || true)"
+done
 echo "FATTO. Apri la pagina di accesso per creare l'account, se e' la prima volta."

@@ -13,7 +13,7 @@
 # e tiene le ultime KEEP. Una copia non riuscita non tocca quelle vecchie.
 #
 #   APP_DIR      cartella della webapp (default: quella che contiene bin/)
-#   BACKUP_DIR   default: cartella "backup" accanto al database
+#   BACKUP_DIR   default: cartella "backups" accanto al database
 #   KEEP         quante copie tenere (default 14)
 #
 # Per ripristinare: fermare bot e webserver, copiare snippet.db e attachments/
@@ -36,7 +36,7 @@ conf() {  # conf <chiave>: valore da config.php, letto come lo legge la webapp
 DB="$(conf db_path)"
 ATT="$(conf attachments_dir)"
 [ -f "$DB" ] || { echo "database non trovato: $DB" >&2; exit 1; }
-BACKUP_DIR="${BACKUP_DIR:-$(dirname "$DB")/backup}"
+BACKUP_DIR="${BACKUP_DIR:-$(dirname "$DB")/backups}"
 KEEP="${KEEP:-14}"
 [[ "$KEEP" =~ ^[1-9][0-9]*$ ]] || { echo "KEEP non valido: $KEEP" >&2; exit 1; }
 mkdir -p "$BACKUP_DIR"

@@ -22,7 +22,9 @@ la migrazione non parte.
 - **Coda del bot** (`bot/snippet_bot.py`): messaggi su disco prima dell'invio,
   nuovi tentativi con pause da 15 secondi a 15 minuti, conferma alla consegna.
 - **Script** che il README citava ma che nel repo mancavano: `deploy/install.sh`,
-  `bot/deploy/install-bot.sh`, `bin/snippet_backup.sh`.
+  `bot/deploy/install-bot.sh`, `bin/snippet_backup.sh`. Aggiornando rispettano
+  il server: proprietario e permessi dei file, unità systemd modificate, timer
+  spenti. Codice e `.env` del bot restano di root.
 - **Controlli su GitHub** a ogni push (`.github/workflows/test.yml`).
 
 ### Corretto

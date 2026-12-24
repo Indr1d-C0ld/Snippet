@@ -111,7 +111,9 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 ## Installazione
 
 Con Apache su Debian o derivate, uno script fa tutto (e serve anche per
-aggiornare: prima copia dati e codice, non tocca `config.php` né `.htaccess`):
+aggiornare: prima copia dati e codice; mantiene proprietario e permessi dei file,
+`config.php`, le unità systemd già presenti e i timer spenti; aggiorna
+`.htaccess` solo se non è stato modificato):
 
 ```bash
 git clone https://github.com/Indr1d-C0ld/Snippet.git snippet && cd snippet
@@ -159,15 +161,18 @@ php bin/snippet_tg.php --allow <tg_user_id> <username_web>
 
 I messaggi in attesa di consegna stanno in `/var/lib/snippet-bot/in-attesa`
 (`StateDirectory=` nell'unità systemd). Un file `.abbandonato` è un messaggio
-non consegnato per una settimana: il bot lo segnala e non lo cancella.
+non consegnato per una settimana: il bot lo segnala e non lo cancella. Codice e
+`.env` in `/opt/snippet-bot` sono di root: il servizio li legge soltanto.
 
 ### Manutenzione e copie di sicurezza
 
-`deploy/install.sh` attiva due timer notturni: `snippet-backup` (03:30) e
+Alla prima installazione `deploy/install.sh` attiva due timer notturni: `snippet-backup` (03:30) e
 `snippet-maintenance` (04:30). A mano: `deploy/snippet-*.{service,timer}.sample`
-in `/etc/systemd/system/`, senza `.sample`.
+in `/etc/systemd/system/`, senza `.sample`. Se le copie le fa già un altro
+sistema, basta `sudo systemctl disable --now snippet-backup.timer`: gli
+aggiornamenti non lo riaccendono.
 
-Le copie stanno in `backup/` accanto al database (`BACKUP_DIR`, `KEEP=14`). Per
+Le copie stanno in `backups/` accanto al database (`BACKUP_DIR`, `KEEP=14`). Per
 ripristinarne una: fermare bot e webserver, rimettere `snippet.db` e
 `attachments/` al loro posto, togliere `snippet.db-wal` e `snippet.db-shm`.
 Sono sullo stesso disco: per proteggersi da un guasto vanno copiate anche
