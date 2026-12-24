@@ -40,6 +40,9 @@ BACKUP_DIR="${BACKUP_DIR:-$(dirname "$DB")/backups}"
 KEEP="${KEEP:-14}"
 [[ "$KEEP" =~ ^[1-9][0-9]*$ ]] || { echo "KEEP non valido: $KEEP" >&2; exit 1; }
 mkdir -p "$BACKUP_DIR"
+# da qui in poi si lavora dentro: la cartella da cui lo script e' stato lanciato
+# puo' essere chiusa a questo utente, e find si fermerebbe
+cd "$BACKUP_DIR"; BACKUP_DIR="$PWD"
 
 NAME="$(date +%Y-%m-%d_%H%M%S)"
 [ ! -e "$BACKUP_DIR/$NAME" ] || { sleep 1; NAME="$(date +%Y-%m-%d_%H%M%S)"; }

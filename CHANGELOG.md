@@ -24,7 +24,8 @@ la migrazione non parte.
 - **Script** che il README citava ma che nel repo mancavano: `deploy/install.sh`,
   `bot/deploy/install-bot.sh`, `bin/snippet_backup.sh`. Aggiornando rispettano
   il server: proprietario e permessi dei file, unità systemd modificate, timer
-  spenti. Codice e `.env` del bot restano di root.
+  spenti. Codice e `.env` del bot restano di root. Funzionano anche lanciati da una
+  cartella chiusa all'utente del webserver, come la propria home.
 - **Controlli su GitHub** a ogni push (`.github/workflows/test.yml`).
 
 ### Corretto

@@ -33,6 +33,9 @@ DATA="$DESTDIR${DATA_DIR:-/var/lib/snippet}"
 
 if [ -z "$DESTDIR" ]; then
   [ "$(id -u)" -eq 0 ] || { echo "Esegui con sudo."; exit 1; }
+  # i comandi lanciati come WEB_USER ereditano la cartella corrente: se e' una
+  # home chiusa agli altri utenti, find e altri si fermano
+  cd /
   id "$WEB_USER" >/dev/null 2>&1 || { echo "utente $WEB_USER inesistente: imposta WEB_USER"; exit 1; }
 fi
 as_web() { if [ -z "$DESTDIR" ]; then runuser -u "$WEB_USER" -- "$@"; else "$@"; fi; }
