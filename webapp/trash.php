@@ -38,19 +38,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $flash = flash_take();
 $items = trash_list(db_ro());
 ?>
-<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="assets/style.css">
-<meta name="theme-color" content="#2f6feb">
-<link rel="manifest" href="manifest.php">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
-<script src="assets/pwa.js" defer></script>
-<title><?=h($site)?> — Cestino</title>
-<?php render_header('Cestino', 'trash'); ?>
-
-<div class="wrap">
-  <?php if ($flash): ?><div class="card"><b><?= $flash[0] === 'ok' ? 'OK:' : 'Errore:' ?></b> <?=h((string)$flash[1])?></div><?php endif; ?>
+<?php page_start('Cestino', 'trash'); ?>
+  <?php notice($flash); ?>
 
   <div class="card">
     <div class="meta">Le voci eliminate restano qui <?=trash_days()?> giorni con note, allegati e cronologia, poi spariscono per sempre.</div>
@@ -86,4 +75,4 @@ $items = trash_list(db_ro());
       </form>
     <?php endif; ?>
   </div>
-</div>
+<?php page_end(); ?>

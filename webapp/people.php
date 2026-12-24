@@ -71,22 +71,13 @@ $db = db_ro();
 $pid = (int)($_GET['id'] ?? 0);
 
 function people_head(string $site, string $title): void { ?>
-<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="assets/style.css">
-<meta name="theme-color" content="#2f6feb">
-<link rel="manifest" href="manifest.php">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
-<script src="assets/pwa.js" defer></script>
-<title><?=h($site)?> — <?=h($title)?></title>
-<?php render_header($title, 'people');
+<?php page_start($title, 'people');
 }
 
 /* ===================== dettaglio persona ===================== */
 if ($pid > 0) {
   $p = $db->querySingle('SELECT * FROM persons WHERE id=' . $pid, true);
-  if (!$p) { http_response_code(404); die('Persona non trovata.'); }
+  if (!$p) { not_found('Persona non trovata'); }
   $entries = [];
   $r = $db->query("SELECT e.id, e.slug, e.title, e.body, e.created_at, ep.mentions
                    FROM entry_persons ep JOIN entries e ON e.id = ep.entry_id
@@ -104,15 +95,15 @@ if ($pid > 0) {
                    WHERE ep.person_id = $pid GROUP BY t.id ORDER BY c DESC, t.name LIMIT 15");
   while ($r && ($x = $r->fetchArray(SQLITE3_ASSOC))) $tags[] = $x;
 
-  people_head($site, '👤 ' . (string)$p['name']);
+  people_head($site, (string)$p['name']);
   ?>
-  <div class="wrap grid">
+  <div class="grid">
     <div>
-      <?php if ($flash): ?><div class="card"><b><?= $flash[0] === 'ok' ? 'OK:' : 'Errore:' ?></b> <?=h((string)$flash[1])?></div><?php endif; ?>
+  <?php notice($flash); ?>
       <div class="card">
         <div class="row" style="justify-content:space-between">
-          <b>👤 <?=h((string)$p['name'])?></b>
-          <a class="btn" href="people.php">← tutte le persone</a>
+          <h2>In breve</h2>
+          <a class="btn" href="people.php">Tutte le persone</a>
         </div>
         <div class="meta" style="margin-top:6px">
           <?=count($entries)?> voci
@@ -123,7 +114,7 @@ if ($pid > 0) {
       </div>
 
       <div class="card">
-        <b>Cronologia</b>
+        <h2>Cronologia</h2>
         <?php if (!$entries): ?><div class="meta" style="margin-top:6px">Nessuna voce la menziona.</div><?php endif; ?>
         <?php foreach ($entries as $x): ?>
           <div class="feed-entry">
@@ -141,12 +132,12 @@ if ($pid > 0) {
         <?php if ($with): ?>
           <b>Compare insieme a</b>
           <div class="row" style="margin-top:8px">
-            <?php foreach ($with as $w): ?><a class="badge" href="people.php?id=<?= (int)$w['id'] ?>">👤 <?=h((string)$w['name'])?> · <?= (int)$w['c'] ?></a><?php endforeach; ?>
+            <?php foreach ($with as $w): ?><a class="badge" href="people.php?id=<?= (int)$w['id'] ?>"><?=icon('persone')?> <?=h((string)$w['name'])?> · <?= (int)$w['c'] ?></a><?php endforeach; ?>
           </div>
         <?php endif; ?>
         <?php if ($tags): ?>
           <?php if ($with): ?><hr><?php endif; ?>
-          <b>Argomenti</b>
+          <h2>Argomenti</h2>
           <div class="row" style="margin-top:8px">
             <?php foreach ($tags as $t): ?><a class="badge" href="tags.php?tag=<?=urlencode((string)$t['name'])?>"><?=h((string)$t['name'])?> · <?= (int)$t['c'] ?></a><?php endforeach; ?>
           </div>
@@ -155,17 +146,17 @@ if ($pid > 0) {
       <?php endif; ?>
 
       <div class="card">
-        <b>Modifica</b>
+        <h2>Modifica</h2>
         <form method="post" style="margin-top:8px">
           <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
           <input type="hidden" name="action" value="update">
           <input type="hidden" name="id" value="<?=$pid?>">
-          <div class="meta">Nome</div>
-          <input name="name" value="<?=h((string)$p['name'])?>" required>
-          <div class="meta" style="margin-top:8px">Alias (separati da virgola: soprannomi, solo cognome…)</div>
-          <input name="aliases" value="<?=h((string)$p['aliases'])?>" placeholder="es. Scarpati, Mario S.">
-          <div class="meta" style="margin-top:8px">Nota</div>
-          <textarea name="note" style="min-height:70px"><?=h((string)($p['note'] ?? ''))?></textarea>
+          <label class="field">Nome
+          <input name="name" value="<?=h((string)$p['name'])?>" required></label>
+          <label class="field">Alias (separati da virgola: soprannomi, solo cognome…)
+          <input name="aliases" value="<?=h((string)$p['aliases'])?>" placeholder="es. Scarpati, Mario S."></label>
+          <label class="field">Nota
+          <textarea name="note" style="min-height:70px"><?=h((string)($p['note'] ?? ''))?></textarea></label>
           <button class="btn" type="submit" style="margin-top:8px">Salva</button>
         </form>
         <hr>
@@ -179,6 +170,7 @@ if ($pid > 0) {
     </div>
   </div>
   <?php
+  page_end();
   exit;
 }
 
@@ -207,17 +199,17 @@ arsort($likely); arsort($other);
 
 people_head($site, 'Persone');
 ?>
-<div class="wrap grid">
+<div class="grid">
   <div>
-    <?php if ($flash): ?><div class="card"><b><?= $flash[0] === 'ok' ? 'OK:' : 'Errore:' ?></b> <?=h((string)$flash[1])?></div><?php endif; ?>
+  <?php notice($flash); ?>
     <div class="card">
-      <b>Persone (<?=count($people)?>)</b>
+      <h2>Persone (<?=count($people)?>)</h2>
       <?php if (!$people): ?>
         <div class="meta" style="margin-top:6px">Nessuna ancora. Conferma i nomi proposti qui a fianco, o aggiungine una.</div>
       <?php endif; ?>
       <?php foreach ($people as $p): ?>
         <div class="feed-entry">
-          <a href="people.php?id=<?= (int)$p['id'] ?>"><b>👤 <?=h((string)$p['name'])?></b></a>
+          <a href="people.php?id=<?= (int)$p['id'] ?>"><b><?=icon('persone')?> <?=h((string)$p['name'])?></b></a>
           <span class="meta"> · <?= (int)$p['n'] ?> voci<?php if ($p['last']): ?> · ultima <?=h(fmt_dt((string)$p['last'], false))?><?php endif; ?>
             <?php if (trim((string)$p['aliases']) !== ''): ?> · alias: <?=h((string)$p['aliases'])?><?php endif; ?></span>
         </div>
@@ -225,12 +217,12 @@ people_head($site, 'Persone');
     </div>
 
     <div class="card">
-      <b>Aggiungi una persona</b>
+      <h2>Aggiungi una persona</h2>
       <form method="post" style="margin-top:8px">
         <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
         <input type="hidden" name="action" value="add">
-        <input name="name" placeholder="Nome (es. Mario Scarpati)" required>
-        <input name="aliases" placeholder="Alias, separati da virgola (facoltativo)" style="margin-top:6px">
+        <input name="name" aria-label="Nome" placeholder="Nome (es. Mario Scarpati)" required>
+        <input name="aliases" aria-label="Alias" placeholder="Alias, separati da virgola (facoltativo)" style="margin-top:6px">
         <button class="btn" type="submit" style="margin-top:8px">Aggiungi</button>
       </form>
     </div>
@@ -238,7 +230,7 @@ people_head($site, 'Persone');
 
   <div>
     <div class="card">
-      <b>Da confermare</b>
+      <h2>Da confermare</h2>
       <div class="meta" style="margin-top:4px">Nomi propri trovati nel diario. Confermando, la persona viene riconosciuta in tutte le voci.</div>
       <?php if (!$likely && !$other): ?><div class="meta" style="margin-top:8px">Niente da confermare.</div><?php endif; ?>
       <?php foreach ([['Probabilmente persone', $likely], ['Altri nomi propri', $other]] as [$label, $list]): if (!$list) continue; ?>
@@ -250,13 +242,13 @@ people_head($site, 'Persone');
               <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
               <input type="hidden" name="action" value="add">
               <input type="hidden" name="name" value="<?=h((string)$c)?>">
-              <button class="badge" type="submit">👤 sì</button>
+              <button class="badge" type="submit">Sì</button>
             </form>
             <form method="post" style="display:inline">
               <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
               <input type="hidden" name="action" value="ignore">
               <input type="hidden" name="name" value="<?=h((string)$c)?>">
-              <button class="badge" type="submit">✕ no</button>
+              <button class="badge" type="submit">No</button>
             </form>
           </div>
         <?php endforeach; ?>
@@ -265,10 +257,11 @@ people_head($site, 'Persone');
             <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
             <input type="hidden" name="action" value="ignore_all">
             <?php foreach (array_keys($list) as $c): ?><input type="hidden" name="names[]" value="<?=h((string)$c)?>"><?php endforeach; ?>
-            <button class="btn" type="submit">✕ Nessuno di questi è una persona</button>
+            <button class="btn" type="submit">Nessuno di questi è una persona</button>
           </form>
         <?php endif; ?>
       <?php endforeach; ?>
     </div>
   </div>
 </div>
+<?php page_end(); ?>

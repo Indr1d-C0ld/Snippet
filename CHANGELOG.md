@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-12-24 (notte) — Quaderno
+
+Seconda tappa della revisione: rileggere il diario è semplice quanto scriverlo.
+Nessuna modifica allo schema del database.
+
+### Nuovo
+- **Veste "Quaderno"** su tutte le pagine (`assets/style.css`): carta, inchiostro
+  blu, riga rossa del margine, icone in pixel art (`lib_icons.php`).
+- **Struttura comune** (`nav.php`): sezioni a sinistra sul computer, barra in
+  basso sul telefono, il resto in `more.php`. Anche una voce che non esiste
+  mostra ora una pagina con la navigazione.
+- **Oggi** (`today.php`), nuova pagina iniziale: scrittura rapida, voci del
+  giorno, ricordi, fissate, temi in movimento. I ricordi sono gli stessi del bot.
+- **Diario** (`diary.php`): testo, foto e audio in linea, calendario, filtri a un
+  tocco. Senza parametri mostra tutto, dalla voce più recente (prima: il mese).
+- **Ricerca rapida** (`quick.php`, `assets/app.js`) con `/` o `Ctrl+K`.
+- **Tema** automatico, chiaro o scuro, scelto per dispositivo (`assets/theme.js`).
+
+### Cambiato
+- Accessibilità: titoli in ordine, nomi per campi, immagini, giorni e icone,
+  salto al contenuto, fuoco sempre visibile, contrasti verificati.
+- Nella scheda di una voce foto e audio stanno sotto il testo.
+- `bin/make_icons.php` disegna il quaderno e non richiede più GD.
+- `deploy/htaccess.sample` nega anche `lib_icons.php` e `lib_view.php`.
+
+### Corretto
+- Statistiche: un mese senza voci aveva comunque una piccola barra.
+
 ## 2026-12-24 — Niente si perde
 
 Prima tappa della revisione: nessun testo, titolo o allegato deve più sparire.

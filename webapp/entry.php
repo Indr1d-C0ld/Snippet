@@ -3,6 +3,7 @@ declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/lib_nlp.php';
 require __DIR__ . '/nav.php';
+require __DIR__ . '/lib_view.php';
 require_login();
 
 $site = (string)(cfg()['site_name'] ?? 'snippet');
@@ -13,7 +14,7 @@ if ($ref === '') { http_response_code(400); die('Parametro e mancante.'); }
 
 $db = db_ro();
 $eid = entry_resolve_ref($db, $ref);
-if ($eid === null) { http_response_code(404); die('Voce non trovata: ' . h($ref)); }
+if ($eid === null) { not_found('Voce non trovata'); }
 
 /* -------- azioni POST (pin / archivia / elimina) -------- */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -72,7 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 /* -------- caricamento -------- */
 $e = $db->querySingle('SELECT * FROM entries WHERE id=' . $eid, true);
-if (!$e) { http_response_code(404); die('Voce non trovata.'); }
+if (!$e) { not_found('Voce non trovata'); }
 
 $flash = flash_take();
 
@@ -165,41 +166,30 @@ function brief_label(?array $b): string {
   return $t !== '' ? $t : ('voce ' . (string)$b['id']);
 }
 ?>
-<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="assets/style.css">
-<meta name="theme-color" content="#2f6feb">
-<link rel="manifest" href="manifest.php">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
-<script src="assets/pwa.js" defer></script>
-<title><?=h($site)?> — <?=h($disp_title)?></title>
-
-<?php render_header($disp_title, ''); ?>
-
-<div class="wrap grid">
+<?php page_start($disp_title, 'diary'); ?>
+<div class="grid">
   <div>
     <div class="card">
       <div class="row" style="justify-content:space-between">
-        <b><?=h($disp_title)?></b>
-        <span class="badge"><?=h((string)$e['slug'])?></span>
+        <span class="meta"><?=h(day_long(local_ymd((string)$e['created_at'])))?>, <?=h(substr(fmt_dt((string)$e['created_at']), 11, 5))?></span>
+        <span class="meta"><?=h((string)$e['slug'])?></span>
       </div>
       <div class="meta" style="margin-top:6px">
-        <?=h(fmt_dt((string)$e['created_at']))?>
+        <?= ['web' => 'scritta dal web', 'telegram' => 'da Telegram', 'import' => 'importata'][(string)$e['source']] ?? h((string)$e['source']) ?>
         <?php if (!empty($e['updated_at'])): ?> · modificata <?=h(fmt_dt((string)$e['updated_at']))?><?php endif; ?>
-        · fonte <?=h((string)$e['source'])?>
         <?php if (!empty($e['lang'])): ?> · <?=h((string)$e['lang'])?><?php endif; ?>
         · <?= (int)$e['word_count'] ?> parole
-        <?php if ((int)$e['pinned'] === 1): ?> · 📌 fissata<?php endif; ?>
-        <?php if ((int)$e['archived'] === 1): ?> · 🗄 archiviata<?php endif; ?>
+        <?php if ((int)$e['pinned'] === 1): ?> · <?=icon('spillo')?> fissata<?php endif; ?>
+        <?php if ((int)$e['archived'] === 1): ?> · <?=icon('archivio')?> archiviata<?php endif; ?>
       </div>
 
       <?php if ($flash): ?>
         <div class="meta" style="margin-top:8px"><b><?= $flash[0] === 'ok' ? 'OK:' : 'Errore:' ?></b> <?=h((string)$flash[1])?></div>
       <?php endif; ?>
 
-      <hr>
-      <div class="entry-body"><?= entry_render_body((string)$e['body']) ?></div>
+      <div style="height:20px"></div>
+      <div class="entry-body lungo"><?= entry_render_body((string)$e['body']) ?></div>
+      <?php render_media($e, $attachments); ?>
 
       <hr>
       <div class="btns">
@@ -208,7 +198,7 @@ function brief_label(?array $b): string {
         <form method="post" style="display:inline">
           <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
           <input type="hidden" name="action" value="<?= (int)$e['pinned'] === 1 ? 'unpin' : 'pin' ?>">
-          <button class="btn" type="submit"><?= (int)$e['pinned'] === 1 ? 'Togli 📌' : '📌 Fissa' ?></button>
+          <button class="btn" type="submit"><?= (int)$e['pinned'] === 1 ? 'Non fissare più' : 'Fissa' ?></button>
         </form>
         <form method="post" style="display:inline">
           <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
@@ -224,14 +214,14 @@ function brief_label(?array $b): string {
     </div>
 
     <div class="card">
-      <b>Note (<?=count($notes)?>)</b>
+      <h2>Note (<?=count($notes)?>)</h2>
       <form id="noteForm" data-draft="note:<?=h((string)$e['slug'])?>" style="margin-top:8px">
         <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
         <input type="hidden" name="action" value="add">
         <input type="hidden" name="entry_id" value="<?=$eid?>">
-        <textarea name="note" placeholder="Nota su questa voce…" required></textarea>
+        <textarea name="note" aria-label="Nota su questa voce" placeholder="Nota su questa voce…" required></textarea>
         <button class="btn" type="submit">Aggiungi nota</button>
-        <span id="noteMsg" class="meta"></span>
+        <span id="noteMsg" class="meta" role="status"></span>
       </form>
 
       <?php foreach ($notes as $n): ?>
@@ -249,7 +239,7 @@ function brief_label(?array $b): string {
 
   <div>
     <div class="card">
-      <b>Parole chiave</b>
+      <h2>Parole chiave</h2>
       <?php if (!$keywords): ?>
         <div class="meta" style="margin-top:6px">Nessuna (testo troppo breve).</div>
       <?php else: ?>
@@ -261,7 +251,7 @@ function brief_label(?array $b): string {
       <?php endif; ?>
 
       <hr>
-      <b>Tag</b>
+      <h2>Tag</h2>
       <?php if (!$tags_manual && !$tags_auto): ?>
         <div class="meta" style="margin-top:6px">Nessun tag.</div>
       <?php else: ?>
@@ -283,7 +273,7 @@ function brief_label(?array $b): string {
               <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
               <input type="hidden" name="action" value="tag_add">
               <input type="hidden" name="name" value="<?=h($t)?>">
-              <button class="badge" type="submit" title="aggiungi il tag">＋ <?=h($t)?></button>
+              <button class="badge" type="submit" title="aggiungi il tag">+ <?=h($t)?></button>
             </form>
           <?php endforeach; ?>
         </div>
@@ -293,16 +283,16 @@ function brief_label(?array $b): string {
     <?php if ($persons || $candidates || $theme): ?>
     <div class="card">
       <?php if ($theme): ?>
-        <b>Tema</b>
+        <h2>Tema</h2>
         <div style="margin-top:6px"><a class="badge red-stamp" href="themes.php?id=<?= (int)$theme['id'] ?>"><?=h((string)$theme['label'])?></a>
           <span class="meta"><?= (int)$theme['size'] ?> voci</span></div>
         <?php if ($persons || $candidates): ?><hr><?php endif; ?>
       <?php endif; ?>
       <?php if ($persons): ?>
-        <b>Persone</b>
+        <h2>Persone</h2>
         <div class="row" style="margin-top:8px">
           <?php foreach ($persons as $p): ?>
-            <a class="badge red-stamp" href="people.php?id=<?= (int)$p['id'] ?>">👤 <?=h((string)$p['name'])?></a>
+            <a class="badge red-stamp" href="people.php?id=<?= (int)$p['id'] ?>"><?=icon('persone')?> <?=h((string)$p['name'])?></a>
           <?php endforeach; ?>
         </div>
       <?php endif; ?>
@@ -315,13 +305,13 @@ function brief_label(?array $b): string {
               <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
               <input type="hidden" name="action" value="person_add">
               <input type="hidden" name="name" value="<?=h($c)?>">
-              <button class="badge" type="submit">👤 sì</button>
+              <button class="badge" type="submit">Sì</button>
             </form>
             <form method="post" style="display:inline">
               <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
               <input type="hidden" name="action" value="person_ignore">
               <input type="hidden" name="name" value="<?=h($c)?>">
-              <button class="badge" type="submit">✕ no</button>
+              <button class="badge" type="submit">No</button>
             </form>
           </div>
         <?php endforeach; ?>
@@ -330,7 +320,7 @@ function brief_label(?array $b): string {
     <?php endif; ?>
 
     <div class="card">
-      <b>Correlati</b>
+      <h2>Correlati</h2>
       <?php if (!$related): ?>
         <div class="meta" style="margin-top:6px">Nessuna correlazione automatica.</div>
       <?php else: ?>
@@ -360,7 +350,7 @@ function brief_label(?array $b): string {
 
     <?php if ($mentions_out || $mentions_in): ?>
     <div class="card">
-      <b>Collegamenti espliciti</b>
+      <h2>Collegamenti espliciti</h2>
       <?php if ($mentions_out): ?>
         <div class="meta" style="margin-top:8px">Questa voce menziona:</div>
         <ul class="small">
@@ -382,7 +372,7 @@ function brief_label(?array $b): string {
 
     <?php if ($links): ?>
     <div class="card">
-      <b>Fonti citate</b>
+      <h2>Fonti citate</h2>
       <?php foreach ($links as $l): ?>
         <div style="margin-top:10px">
           <a href="<?=h((string)$l['url'])?>" target="_blank" rel="noopener noreferrer nofollow"><b><?=h((string)($l['title'] ?: $l['url']))?></b></a>
@@ -402,19 +392,13 @@ function brief_label(?array $b): string {
 
     <?php if ($attachments): ?>
     <div class="card">
-      <b>Allegati</b>
+      <h2>Allegati</h2>
       <ul class="small" style="margin-top:8px">
         <?php foreach ($attachments as $a): ?>
           <li>
             <a href="attachment.php?id=<?= (int)$a['id'] ?>"><?=h((string)($a['orig_name'] ?: $a['kind']))?></a>
             <span class="meta"><?=h((string)$a['kind'])?><?php if (!empty($a['bytes'])): ?> · <?= (int)round($a['bytes']/1024) ?> KB<?php endif; ?>
-              <?= ['pending' => ' · 🎙 trascrizione in corso', 'done' => ' · 🎙 trascritto', 'error' => ' · 🎙 non trascritto'][(string)($a['transcript_status'] ?? '')] ?? '' ?></span>
-            <?php if (in_array($a['kind'], ['voice', 'audio'], true)): ?>
-              <audio controls preload="none" src="attachment.php?id=<?= (int)$a['id'] ?>" style="width:100%; margin-top:6px"></audio>
-            <?php elseif ($a['kind'] === 'photo'): ?>
-              <a href="attachment.php?id=<?= (int)$a['id'] ?>"><img src="attachment.php?id=<?= (int)$a['id'] ?>" alt="" loading="lazy"
-                 style="max-width:100%; border-radius:var(--radius); margin-top:6px"></a>
-            <?php endif; ?>
+              <?= ['pending' => ' · trascrizione in corso', 'done' => ' · trascritto', 'error' => ' · non trascritto'][(string)($a['transcript_status'] ?? '')] ?? '' ?></span>
           </li>
         <?php endforeach; ?>
       </ul>
@@ -450,3 +434,4 @@ async function delNote(id) {
   location.reload();
 }
 </script>
+<?php page_end(); ?>

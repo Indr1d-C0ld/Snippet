@@ -62,6 +62,23 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 - Bot vincolato agli ID ammessi, con gate PIN a finestra fissa.
 - API solo da loopback con bearer token; servizio ML senza accesso alla rete.
 
+**Rileggere**
+
+![Diario con calendario e filtri sul computer; pagina Oggi e diario in tema scuro sul telefono](docs/img/quaderno.png)
+
+- **Oggi**, la pagina iniziale: scrittura rapida, ciò che hai scritto in
+  giornata, ricordi dello stesso giorno (da una settimana a dieci anni fa), voci
+  fissate, temi in movimento.
+- **Diario** da leggere di seguito: testo, foto e audio in linea, con calendario
+  e filtri a un tocco (periodo, fissate, con foto, con audio, archiviate, tag).
+- **Ricerca rapida** da ogni pagina con `/` o `Ctrl+K`: voci, tag, persone e
+  sezioni mentre scrivi. Frecce per scegliere, Invio per aprire.
+- **Tema** chiaro, scuro o automatico, scelto per dispositivo.
+- **Accessibile**: tutto si raggiunge da tastiera, campi e immagini hanno un
+  nome per i lettori di schermo, il testo ha contrasto di almeno 4,5:1.
+- Sul telefono, barra in basso con Oggi, Diario, Scrivi, Cerca, Altro. Icone in
+  pixel art disegnate nel codice (`lib_icons.php`); nessuna risorsa esterna.
+
 **Non perdere niente**
 
 ![Bozza salvata sul dispositivo, cronologia di una voce e cestino, da telefono](docs/img/niente-si-perde.png)
@@ -88,10 +105,13 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 | Percorso | Ruolo |
 |---|---|
 | `webapp/compose.php` · `edit.php` | scrittura e modifica (mobile-first) |
-| `webapp/diary.php` · `entry.php` | cronologia; scheda voce con persone, tema, correlati, vicine per significato, fonti, allegati |
+| `webapp/today.php` · `diary.php` · `entry.php` | pagina iniziale; diario con calendario e filtri; scheda voce con persone, tema, correlati, vicine per significato, fonti, allegati |
 | `webapp/search.php` | ricerca con filtri e modalità parole/significato/mista, ricerche salvate |
 | `webapp/tags.php` · `people.php` · `themes.php` | tag (fusioni suggerite), persone (conferme, alias, cronologia), temi |
 | `webapp/map.php` · `stats.php` · `export.php` | mappa, statistiche, esportazione ZIP/libro/PDF |
+| `webapp/quick.php` · `assets/app.js` | ricerca rapida da tastiera |
+| `webapp/nav.php` · `more.php` · `lib_view.php` · `lib_icons.php` | struttura comune delle pagine, menu del telefono, voci da leggere e ricordi, icone |
+| `webapp/assets/style.css` · `assets/theme.js` | veste "Quaderno", tema chiaro e scuro |
 | `webapp/history.php` · `trash.php` | cronologia di una voce, cestino |
 | `webapp/lib.php` | configurazione, DB, **migrazioni**, sessione, "Ricordami", utenti |
 | `webapp/lib_nlp.php` | **unica** pipeline: direttive, termini, TF-IDF, tag, persone, correlazioni, temi, rendering |
@@ -103,6 +123,7 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 | `bot/snippet_bot.py` | bot Telegram: cattura, navigazione, modifica, trascrizione, notifiche |
 | `ml/snippet_ml.py` | servizio locale: `/embed` (e5-small ONNX) e `/transcribe` (whisper.cpp) |
 | `bin/snippet_maintenance.php` | manutenzione notturna: cestino scaduto, vocali in sospeso, anteprime, ricostruzione completa |
+| `bin/make_icons.php` | icone dell'app, dal disegno in `lib_icons.php` |
 | `bin/snippet_backup.sh` | copia locale di database e allegati, verificata, con rotazione |
 | `tests/` · `.github/workflows/test.yml` | test automatici, eseguiti anche da GitHub a ogni push |
 | `schema.sql` | schema di base (versione 1); il resto arriva da `migrations.php` |

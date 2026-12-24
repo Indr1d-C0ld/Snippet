@@ -80,32 +80,18 @@ function ua_label(string $ua): string {
   return "$b su $o";
 }
 ?>
-<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="assets/style.css">
-<meta name="theme-color" content="#2f6feb">
-<link rel="manifest" href="manifest.php">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
-<script src="assets/pwa.js" defer></script>
-<title><?=h($site)?> — Profilo</title>
-
-<?php render_header('Profilo', 'profile'); ?>
-
-<div class="wrap">
-  <?php if ($flash): ?>
-    <div class="card"><b><?= $flash[0] === 'ok' ? 'OK:' : 'Errore:' ?></b> <?=h((string)$flash[1])?></div>
-  <?php endif; ?>
+<?php page_start('Profilo', 'profile'); ?>
+  <?php notice($flash); ?>
 
   <div class="card">
-    <b>Account</b>
+    <h2>Account</h2>
     <div class="meta" style="margin-top:6px">
       utente: <?=h((string)$me['username'])?> · creato: <?=h(fmt_dt((string)($me['created_at'] ?? '')))?>
     </div>
   </div>
 
   <div class="card">
-    <b>Dispositivi ricordati</b>
+    <h2>Dispositivi ricordati</h2>
     <div class="meta" style="margin-top:4px">Accessi con "Ricordami": restano validi <?= REMEMBER_DAYS ?> giorni dall'ultimo uso.</div>
     <?php if (!$devices): ?>
       <div class="meta" style="margin-top:8px">Nessuno.</div>
@@ -132,16 +118,18 @@ function ua_label(string $ua): string {
   </div>
 
   <div class="card">
-    <b>Cambia password</b>
+    <h2>Cambia password</h2>
     <form method="post" style="margin-top:10px" autocomplete="off">
       <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
-      <div class="meta">Password attuale</div>
-      <input type="password" name="current" required>
-      <div class="meta" style="margin-top:8px">Nuova password (min 8 caratteri)</div>
-      <input type="password" name="new" minlength="8" required>
-      <div class="meta" style="margin-top:8px">Ripeti nuova password</div>
-      <input type="password" name="new2" minlength="8" required>
+      <label class="field">Password attuale
+      <input type="password" name="current" autocomplete="current-password" required></label>
+      <label class="field">Nuova password (min 8 caratteri)
+      <input type="password" name="new" autocomplete="new-password" minlength="8" required></label>
+      <label class="field">Ripeti nuova password
+      <input type="password" name="new2" autocomplete="new-password" minlength="8" required></label>
       <div style="margin-top:12px"><button class="btn" type="submit">Aggiorna</button></div>
     </form>
   </div>
-</div>
+
+  <div class="card"><?php theme_picker('profilo'); ?></div>
+<?php page_end(); ?>

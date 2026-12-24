@@ -96,7 +96,7 @@ $focus = nlp_tag_normalize((string)($_GET['tag'] ?? ''));
 /* ===================== dettaglio di un tag ===================== */
 if ($focus !== '') {
   $trow = $db->querySingle("SELECT id, name, kind FROM tags WHERE name='" . SQLite3::escapeString($focus) . "'", true);
-  if (!$trow) { http_response_code(404); die('Tag non trovato: ' . h($focus)); }
+  if (!$trow) { not_found('Tag non trovato'); }
   $tid = (int)$trow['id'];
 
   $entries = [];
@@ -118,23 +118,13 @@ if ($focus !== '') {
   ");
   while ($r && ($x = $r->fetchArray(SQLITE3_ASSOC))) $cooc[] = $x;
   ?>
-  <!doctype html>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="assets/style.css">
-<meta name="theme-color" content="#2f6feb">
-<link rel="manifest" href="manifest.php">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
-<script src="assets/pwa.js" defer></script>
-  <title><?=h($site)?> — Tag <?=h($focus)?></title>
-  <?php render_header('Tag: ' . $focus, 'tags'); ?>
-  <div class="wrap">
-    <?php if ($flash): ?><div class="card"><b><?= $flash[0] === 'ok' ? 'OK:' : 'Errore:' ?></b> <?=h((string)$flash[1])?></div><?php endif; ?>
+<?php page_start('#' . $focus, 'tags'); ?>
+  <?php notice($flash); ?>
 
     <div class="card">
       <div class="row" style="justify-content:space-between">
-        <b><?=h($focus)?> <span class="meta">(<?=h((string)$trow['kind'])?>, <?=count($entries)?> voci)</span></b>
-        <a class="btn" href="tags.php">← tutti i tag</a>
+        <span class="meta"><?= $trow['kind'] === 'manual' ? 'Tag manuale' : 'Tag automatico' ?>, <?=count($entries)?> voci</span>
+        <a class="btn" href="tags.php">Tutti i tag</a>
       </div>
       <hr>
       <div class="btns">
@@ -143,7 +133,7 @@ if ($focus !== '') {
           <input type="hidden" name="action" value="rename">
           <input type="hidden" name="id" value="<?=$tid?>">
           <input type="hidden" name="ret" value="tags.php">
-          <input name="name" placeholder="nuovo nome (unisce se esiste)" required>
+          <input name="name" aria-label="Nuovo nome" placeholder="nuovo nome (unisce se esiste)" required>
           <button class="btn" type="submit">Rinomina / unisci</button>
         </form>
         <form method="post" style="display:inline">
@@ -173,7 +163,7 @@ if ($focus !== '') {
 
     <?php if ($cooc): ?>
     <div class="card">
-      <b>Compare spesso con</b>
+      <h2>Compare spesso con</h2>
       <div class="row" style="margin-top:8px">
         <?php foreach ($cooc as $c): ?>
           <a class="badge" href="tags.php?tag=<?=urlencode((string)$c['name'])?>"><?=h((string)$c['name'])?> <span class="meta">(<?= (int)$c['c'] ?>)</span></a>
@@ -183,7 +173,7 @@ if ($focus !== '') {
     <?php endif; ?>
 
     <div class="card">
-      <b>Voci con questo tag</b>
+      <h2>Voci con questo tag</h2>
       <hr>
       <?php foreach ($entries as $x): ?>
         <div class="feed-entry">
@@ -194,8 +184,8 @@ if ($focus !== '') {
       <?php endforeach; ?>
       <?php if (!$entries): ?><div class="meta">Nessuna voce.</div><?php endif; ?>
     </div>
-  </div>
   <?php
+  page_end();
   exit;
 }
 
@@ -224,24 +214,12 @@ $merges = nlp_tag_merge_candidates($db, 20);
 $n_manual = count(array_filter($tags, fn($t) => $t['kind'] === 'manual'));
 $n_auto = count($tags) - $n_manual;
 ?>
-<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="assets/style.css">
-<meta name="theme-color" content="#2f6feb">
-<link rel="manifest" href="manifest.php">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
-<script src="assets/pwa.js" defer></script>
-<title><?=h($site)?> — Tag</title>
-
-<?php render_header('Tag', 'tags'); ?>
-
-<div class="wrap">
-  <?php if ($flash): ?><div class="card"><b><?= $flash[0] === 'ok' ? 'OK:' : 'Errore:' ?></b> <?=h((string)$flash[1])?></div><?php endif; ?>
+<?php page_start('Tag', 'tags'); ?>
+  <?php notice($flash); ?>
 
   <?php if ($merges): ?>
   <div class="card">
-    <b>Possibili doppioni</b>
+    <h2>Possibili doppioni</h2>
     <div class="meta" style="margin-top:4px">Tag che sembrano la stessa cosa. Fondendoli, il vocabolario resta compatto e le
       correlazioni migliorano; il nome scartato diventa un alias (un futuro <code>#hashtag</code> con quel nome va sul tag tenuto).</div>
     <?php foreach ($merges as $m): ?>
@@ -252,13 +230,13 @@ $n_auto = count($tags) - $n_manual;
           <input type="hidden" name="action" value="merge">
           <input type="hidden" name="from" value="<?= (int)$m['from_id'] ?>">
           <input type="hidden" name="into" value="<?= (int)$m['into_id'] ?>">
-          <button class="badge" type="submit">⇢ unisci</button>
+          <button class="badge" type="submit">Unisci</button>
         </form>
         <form method="post" style="display:inline">
           <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
           <input type="hidden" name="action" value="merge_dismiss">
           <input type="hidden" name="pair" value="<?=h($m['from'] . '|' . $m['into'])?>">
-          <button class="badge" type="submit">✕ sono diversi</button>
+          <button class="badge" type="submit">Sono diversi</button>
         </form>
       </div>
     <?php endforeach; ?>
@@ -267,10 +245,10 @@ $n_auto = count($tags) - $n_manual;
 
   <div class="card">
     <div class="row" style="justify-content:space-between">
-      <b><?=count($tags)?> tag <span class="meta">(<?=$n_manual?> manuali · <?=$n_auto?> auto)</span></b>
+      <h2><?=count($tags)?> tag <span class="meta">(<?=$n_manual?> manuali · <?=$n_auto?> auto)</span></h2>
       <span class="meta">ordina:
-        <a href="tags.php?sort=count"<?= $sort !== 'name' ? ' style="font-weight:bold"' : '' ?>>frequenza</a> ·
-        <a href="tags.php?sort=name"<?= $sort === 'name' ? ' style="font-weight:bold"' : '' ?>>nome</a>
+        <a href="tags.php?sort=count"<?= $sort !== 'name' ? ' aria-current="true" style="font-weight:bold"' : '' ?>>frequenza</a> ·
+        <a href="tags.php?sort=name"<?= $sort === 'name' ? ' aria-current="true" style="font-weight:bold"' : '' ?>>nome</a>
       </span>
     </div>
     <hr>
@@ -279,7 +257,7 @@ $n_auto = count($tags) - $n_manual;
         <div class="row" style="justify-content:space-between">
           <div>
             <a href="tags.php?tag=<?=urlencode((string)$t['name'])?>"><b><?=h((string)$t['name'])?></b></a>
-            <span class="badge <?= $t['kind'] === 'manual' ? 'red-stamp' : '' ?>"><?=h((string)$t['kind'])?></span>
+            <span class="badge <?= $t['kind'] === 'manual' ? 'red-stamp' : '' ?>"><?= $t['kind'] === 'manual' ? 'manuale' : 'automatico' ?></span>
             <span class="meta"><?= (int)$t['c'] ?> voci<?php if ($t['last_used']): ?> · ultima <?=h(fmt_dt((string)$t['last_used'], false))?><?php endif; ?></span>
           </div>
           <div class="btns">
@@ -289,14 +267,14 @@ $n_auto = count($tags) - $n_manual;
               <input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
               <input type="hidden" name="to" value="<?= $t['kind'] === 'auto' ? 'manual' : 'auto' ?>">
               <input type="hidden" name="ret" value="tags.php?sort=<?=h($sort)?>">
-              <button class="btn" type="submit"><?= $t['kind'] === 'auto' ? '→ manuale' : '→ auto' ?></button>
+              <button class="btn" type="submit"><?= $t['kind'] === 'auto' ? 'Rendi manuale' : 'Rendi automatico' ?></button>
             </form>
             <form method="post" style="display:inline" onsubmit="return confirm('Eliminare «<?=h((string)$t['name'])?>» e ignorarlo d\'ora in poi?')">
               <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
               <input type="hidden" name="action" value="ignore">
               <input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
               <input type="hidden" name="ret" value="tags.php?sort=<?=h($sort)?>">
-              <button class="btn" type="submit">ignora</button>
+              <button class="btn" type="submit">Ignora</button>
             </form>
           </div>
         </div>
@@ -306,7 +284,7 @@ $n_auto = count($tags) - $n_manual;
   </div>
 
   <div class="card">
-    <b>Stopword personalizzate</b>
+    <h2>Stopword personalizzate</h2>
     <div class="meta" style="margin-top:4px">
       Escluse dall'estrazione keyword e dagli auto-tag. Effetto sulle voci esistenti
       solo dopo un ricalcolo.
@@ -315,7 +293,7 @@ $n_auto = count($tags) - $n_manual;
       <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
       <input type="hidden" name="action" value="sw_add">
       <input type="hidden" name="ret" value="tags.php">
-      <input class="grow" name="word" placeholder="parola da ignorare" required>
+      <input class="grow" name="word" aria-label="Parola da ignorare" placeholder="parola da ignorare" required>
       <button class="btn" type="submit">Aggiungi</button>
     </form>
     <?php if ($sw): ?>
@@ -326,7 +304,7 @@ $n_auto = count($tags) - $n_manual;
             <input type="hidden" name="action" value="sw_del">
             <input type="hidden" name="word" value="<?=h((string)$w['word'])?>">
             <input type="hidden" name="ret" value="tags.php">
-            <button class="badge" type="submit" title="rimuovi"><?=h((string)$w['word'])?> ✕</button>
+            <button class="badge" type="submit" aria-label="Togli <?=h((string)$w['word'])?>"><?=h((string)$w['word'])?> ×</button>
           </form>
         <?php endforeach; ?>
       </div>
@@ -338,4 +316,4 @@ $n_auto = count($tags) - $n_manual;
       <button class="btn" type="submit">Ricalcola tutto ora</button>
     </form>
   </div>
-</div>
+<?php page_end(); ?>

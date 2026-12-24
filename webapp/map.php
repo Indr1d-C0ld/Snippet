@@ -56,28 +56,14 @@ $data_qs = http_build_query(array_filter([
   'limit'    => 800,
 ], static fn($v) => $v !== '' && $v !== null));
 ?>
-<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="assets/style.css">
-<meta name="theme-color" content="#2f6feb">
-<link rel="manifest" href="manifest.php">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
-<script src="assets/pwa.js" defer></script>
-<title><?=h($site)?> — Mappa</title>
-
-<?php render_header('Mappa', 'map'); ?>
-
-<div class="wrap">
-  <?php if ($flash): ?>
-    <div class="card"><b><?= $flash[0] === 'ok' ? 'OK:' : 'Errore:' ?></b> <?=h((string)$flash[1])?></div>
-  <?php endif; ?>
+<?php page_start('Mappa', 'map'); ?>
+  <?php notice($flash); ?>
 
   <form method="get" class="card">
     <div class="row">
-      <input class="grow" name="tag" value="<?=h($tag)?>" placeholder="Filtra per tag">
-      <input type="date" name="from" value="<?=h($from)?>" title="dal">
-      <input type="date" name="to" value="<?=h($to)?>" title="al">
+      <input class="grow" name="tag" value="<?=h($tag)?>" aria-label="Filtra per tag" placeholder="Filtra per tag">
+      <input type="date" name="from" value="<?=h($from)?>" aria-label="Dal giorno" style="width:auto">
+      <input type="date" name="to" value="<?=h($to)?>" aria-label="Al giorno" style="width:auto">
       <label class="meta">affinità min (0–1)
         <input name="minscore" value="<?=h((string)$minscore)?>" style="width:70px" inputmode="decimal">
       </label>
@@ -98,7 +84,7 @@ $data_qs = http_build_query(array_filter([
 
   <div class="card">
     <div class="row" style="justify-content:space-between">
-      <div class="meta" id="map-status">Carico il grafo…</div>
+      <div class="meta" id="map-status" role="status">Carico il grafo…</div>
       <div class="btns">
         <button class="btn" type="button" id="btn-fit">Ricentra</button>
         <button class="btn" type="button" id="btn-freeze">Pausa</button>
@@ -113,25 +99,25 @@ $data_qs = http_build_query(array_filter([
     </div>
 
     <div id="map-host" style="margin-top:10px; border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; background:var(--bg)">
-      <canvas id="map-canvas" style="display:block; width:100%; height:66vh; touch-action:none"></canvas>
+      <canvas id="map-canvas" role="img" aria-label="Mappa delle voci collegate. Le stesse voci, raggruppate per tema, sono nella pagina Temi." style="display:block; width:100%; height:66vh; touch-action:none"></canvas>
     </div>
 
     <div class="row" style="margin-top:8px">
       <span class="meta">Legenda:</span>
-      <span class="badge" style="border-color:var(--accent);color:var(--accent)">espliciti</span>
-      <span class="badge" style="color:#3fa66a">tag</span>
-      <span class="badge">parole</span>
-      <span class="badge" style="color:#d08a2e">significato</span>
-      <span class="badge" style="color:#d0507a">persone</span>
-      <span class="badge" style="color:#9a6dd7">stesso periodo</span>
-      <span class="meta">· nodo grande = piu' collegato · anello = voce isolata · 📌 fissata</span>
+      <span class="badge"><span aria-hidden="true" style="color:var(--accent)">●</span> espliciti</span>
+      <span class="badge"><span aria-hidden="true" style="color:#3fa66a">●</span> tag</span>
+      <span class="badge"><span aria-hidden="true" style="color:var(--fg-muted)">●</span> parole</span>
+      <span class="badge"><span aria-hidden="true" style="color:#d08a2e">●</span> significato</span>
+      <span class="badge"><span aria-hidden="true" style="color:#d0507a">●</span> persone</span>
+      <span class="badge"><span aria-hidden="true" style="color:#9a6dd7">●</span> stesso periodo</span>
+      <span class="meta">· nodo grande = piu' collegato · anello = voce isolata · bordo rosso = fissata</span>
     </div>
     <?php if ($themes): ?>
     <div class="row" style="margin-top:6px">
       <span class="meta">Temi (colore dei nodi):</span>
       <?php foreach ($themes as $t): ?>
-        <a class="badge" href="themes.php?id=<?= (int)$t['id'] ?>" style="border-color:<?=$THEME_COL[((int)$t['id'] - 1) % count($THEME_COL)]?>">
-          <span style="color:<?=$THEME_COL[((int)$t['id'] - 1) % count($THEME_COL)]?>">●</span> <?=h((string)$t['label'])?></a>
+        <a class="badge" href="themes.php?id=<?= (int)$t['id'] ?>">
+          <span aria-hidden="true" style="color:<?=$THEME_COL[((int)$t['id'] - 1) % count($THEME_COL)]?>">●</span> <?=h((string)$t['label'])?></a>
       <?php endforeach; ?>
     </div>
     <?php endif; ?>
@@ -139,8 +125,8 @@ $data_qs = http_build_query(array_filter([
       Trascina un nodo per bloccarlo · rotellina / pizzico per zoom · trascina lo sfondo per spostarti · click su un nodo per aprire la voce.
     </div>
   </div>
-</div>
 
 <script>window.SNIPPET_MAP_DATA_URL = <?= json_encode('map_data.php' . ($data_qs !== '' ? '?' . $data_qs : ''),
   JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) ?>;</script>
 <script src="assets/map.js"></script>
+<?php page_end(); ?>

@@ -129,37 +129,25 @@ foreach ($heat as $row) foreach ($row as $v) if ($v > $heatmax) $heatmax = $v;
 $wdlabels = [1 => 'Lun', 2 => 'Mar', 3 => 'Mer', 4 => 'Gio', 5 => 'Ven', 6 => 'Sab', 7 => 'Dom'];
 
 function bar_row(string $label, int $val, int $max, string $extra = ''): string {
-  $pct = $max > 0 ? max(2, (int)round($val / $max * 100)) : 0;
+  $pct = $max > 0 && $val > 0 ? max(2, (int)round($val / $max * 100)) : 0;
   return '<div class="row" style="gap:8px;margin:3px 0">'
     . '<span class="meta" style="flex:0 0 130px;text-align:right">' . h($label) . '</span>'
     . '<span style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:3px;overflow:hidden">'
-    . '<span style="display:block;height:14px;width:' . $pct . '%;background:var(--accent)"></span></span>'
+    . '<span style="display:block;height:14px;width:' . $pct . '%;background:var(--link)"></span></span>'
     . '<span class="meta" style="flex:0 0 60px">' . $val . ' ' . $extra . '</span></div>';
 }
 ?>
-<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="assets/style.css">
-<meta name="theme-color" content="#2f6feb">
-<link rel="manifest" href="manifest.php">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
-<script src="assets/pwa.js" defer></script>
-<title><?=h($site)?> — Statistiche</title>
-
-<?php render_header('Statistiche', 'stats'); ?>
-
-<div class="wrap">
+<?php page_start('Statistiche', 'stats'); ?>
   <div class="card">
-    <b>Numeri</b>
+    <h2>Numeri</h2>
     <hr>
-    <div class="row" style="gap:24px">
-      <div><div class="meta">voci</div><div style="font-size:1.4rem"><?=$tot['entries']?></div></div>
-      <div><div class="meta">parole</div><div style="font-size:1.4rem"><?=number_format($tot['words'], 0, ',', '.')?></div></div>
-      <div><div class="meta">media parole/voce</div><div style="font-size:1.4rem"><?=$avg_words?></div></div>
-      <div><div class="meta">giorni attivi</div><div style="font-size:1.4rem"><?=$active_days?></div></div>
-      <div><div class="meta">streak attuale</div><div style="font-size:1.4rem"><?=$current?> gg</div></div>
-      <div><div class="meta">streak record</div><div style="font-size:1.4rem"><?=$longest?> gg</div></div>
+    <div class="numeri">
+      <div class="meta"><b><?=$tot['entries']?></b>voci</div>
+      <div class="meta"><b><?=number_format($tot['words'], 0, ',', '.')?></b>parole</div>
+      <div class="meta"><b><?=$avg_words?></b>media parole/voce</div>
+      <div class="meta"><b><?=$active_days?></b>giorni attivi</div>
+      <div class="meta"><b><?=$current?> giorni</b>serie attuale</div>
+      <div class="meta"><b><?=$longest?> giorni</b>serie più lunga</div>
     </div>
     <div class="meta" style="margin-top:10px">
       archiviate <?=$tot['archived']?> · tag <?=$tot['tags_m']?> manuali / <?=$tot['tags_a']?> auto ·
@@ -183,10 +171,10 @@ function bar_row(string $label, int $val, int $max, string $extra = ''): string 
     $mesi = ['', 'gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
   ?>
   <div class="card">
-    <b>Il tuo anno</b>
+    <h2>Il tuo anno</h2>
     <div class="meta" style="margin-top:4px">un quadrato per giorno · più scuro = più voci · clicca un giorno per aprirlo</div>
     <div style="overflow-x:auto; margin-top:8px">
-      <svg width="<?=$svg_w?>" height="<?=$svg_h?>" role="img" aria-label="calendario delle voci">
+      <svg width="<?=$svg_w?>" height="<?=$svg_h?>" role="group" aria-label="Calendario delle voci">
         <?php
           $d = clone $cal_start; $lastm = 0;
           for ($w = 0; $w < $weeks; $w++) {
@@ -199,11 +187,11 @@ function bar_row(string $label, int $val, int $max, string $extra = ''): string 
                 echo '<text x="' . $x . '" y="10" font-size="9" fill="var(--fg-muted)">' . $mesi[$lastm] . '</text>';
               }
               $op = $n > 0 && $cal_max > 0 ? round(0.25 + 0.75 * $n / $cal_max, 2) : 1;
-              $fill = $n > 0 ? 'var(--accent)' : 'var(--bg)';
+              $fill = $n > 0 ? 'var(--link)' : 'var(--bg)';
               $tip = h(fmt_day($k)) . ' — ' . $n . ($n === 1 ? ' voce' : ' voci');
               $rect = '<rect x="' . $x . '" y="' . $y . '" width="' . $cell . '" height="' . $cell . '" rx="2" fill="' . $fill
                     . '" fill-opacity="' . $op . '" stroke="var(--border)" stroke-width="0.5"><title>' . $tip . '</title></rect>';
-              echo $n > 0 ? '<a href="search.php?q=' . h(urlencode('da:' . fmt_day($k) . ' a:' . fmt_day($k))) . '">' . $rect . '</a>' : $rect;
+              echo $n > 0 ? '<a href="diary.php?range=day&amp;day=' . $k . '" aria-label="' . $tip . '">' . $rect . '</a>' : $rect;
               $d->modify('+1 day');
             }
           }
@@ -216,7 +204,7 @@ function bar_row(string $label, int $val, int $max, string $extra = ''): string 
   </div>
 
   <div class="card">
-    <b>Attività — ultimi 12 mesi</b>
+    <h2>Attività — ultimi 12 mesi</h2>
     <hr>
     <?php foreach ($m12 as $k => $v): ?>
       <?= bar_row(substr($k, 5, 2) . '/' . substr($k, 0, 4), $v, $m12max, 'voci') ?>
@@ -224,7 +212,7 @@ function bar_row(string $label, int $val, int $max, string $extra = ''): string 
   </div>
 
   <div class="card">
-    <b>Quando scrivi</b>
+    <h2>Quando scrivi</h2>
     <div class="meta" style="margin-top:4px">ora locale × giorno della settimana · cella più scura = più voci (max <?=$heatmax?>)</div>
     <div style="overflow-x:auto; margin-top:8px">
       <table style="border-collapse:collapse; font-size:.62rem">
@@ -240,7 +228,7 @@ function bar_row(string $label, int $val, int $max, string $extra = ''): string 
             <?php for ($hh = 0; $hh < 24; $hh++): $v = $heat[$wd][$hh];
               $op = $heatmax > 0 && $v > 0 ? max(0.12, $v / $heatmax) : 0; ?>
               <td title="<?=$wdlabels[$wd]?> <?=$hh?>:00 — <?=$v?>"
-                  style="width:20px;height:16px;border:1px solid var(--border);<?= $v > 0 ? 'background:var(--accent);opacity:' . round($op, 2) : 'background:var(--bg)' ?>"></td>
+                  style="width:20px;height:16px;border:1px solid var(--border);<?= $v > 0 ? 'background:var(--link);opacity:' . round($op, 2) : 'background:var(--bg)' ?>"></td>
             <?php endfor; ?>
           </tr>
         <?php endfor; ?>
@@ -271,7 +259,7 @@ function bar_row(string $label, int $val, int $max, string $extra = ''): string 
   </div>
 
   <div class="card">
-    <b>Voci isolate</b>
+    <h2>Voci isolate</h2>
     <span class="meta">(<?=count($orphans)?>) — nessuna correlazione né backlink. Buoni candidati da ricollegare.</span>
     <?php if ($orphans): ?>
       <ul class="small" style="margin-top:8px">
@@ -285,7 +273,7 @@ function bar_row(string $label, int $val, int $max, string $extra = ''): string 
   </div>
 
   <div class="card">
-    <b>Vocabolario ricorrente</b>
+    <h2>Vocabolario ricorrente</h2>
     <span class="meta">termini più frequenti nel corpo di tutte le voci (stopword escluse)</span>
     <div class="row" style="margin-top:10px">
       <?php foreach ($vocab as $v): $sz = 0.75 + ((int)$v['f'] / $vmax) * 0.9; ?>
@@ -297,4 +285,4 @@ function bar_row(string $label, int $val, int $max, string $extra = ''): string 
       <?php if (!$vocab): ?><span class="meta">Ancora niente.</span><?php endif; ?>
     </div>
   </div>
-</div>
+<?php page_end(); ?>

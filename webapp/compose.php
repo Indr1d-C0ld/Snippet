@@ -93,61 +93,44 @@ try {
   while ($rs && ($r = $rs->fetchArray(SQLITE3_ASSOC))) $recent[] = $r;
 } catch (Throwable $e) { /* db vuoto */ }
 ?>
-<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="assets/style.css">
-<meta name="theme-color" content="#2f6feb">
-<link rel="manifest" href="manifest.php">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
-<script src="assets/pwa.js" defer></script>
-<title><?=h($site)?> — Scrivi</title>
+<?php page_start('Scrivi', 'compose'); ?>
+  <?php notice($flash); ?>
+  <?php notice($err !== '' ? ['err', $err] : null); ?>
 
-<?php render_header('Scrivi', 'compose'); ?>
+  <div id="draftBox" hidden></div>
+  <div id="queueBox" hidden></div>
 
-<div class="wrap">
-  <?php if ($flash): ?>
-    <div class="card"><b><?= $flash[0] === 'ok' ? 'OK:' : 'Errore:' ?></b> <?=h((string)$flash[1])?></div>
-  <?php endif; ?>
-  <?php if ($err): ?>
-    <div class="card"><b>Errore:</b> <?=h($err)?></div>
-  <?php endif; ?>
-
-  <div id="draftBox" class="card" hidden></div>
-  <div id="queueBox" class="card" hidden></div>
-
-  <form method="post" class="card compose" id="composeForm" data-draft="compose">
+  <form method="post" class="compose" id="composeForm" data-draft="compose">
     <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
     <input type="hidden" name="client_id" value="<?=h($client_id)?>">
 
-    <textarea name="body" class="compose-body" autofocus
+    <textarea name="body" class="compose-body" aria-label="Testo della voce" autofocus
       placeholder="Un pensiero, una nota al volo, una riflessione…&#10;&#10;Titolo: «Titolo :: resto…» oppure prima riga breve + riga vuota. #tag inline. [[123]] per collegare.&#10;Direttive: !data:01/09/2026  !nolink  !pin  !tag:studio, viaggio"><?=h($body_val)?></textarea>
 
     <div class="row" style="margin-top:10px">
-      <input class="grow" name="title" maxlength="<?=ENTRY_TITLE_MAX?>" value="<?=h($title_val)?>" placeholder="Titolo (facoltativo — se vuoto lo deduco)">
-      <input class="grow" name="tags" value="<?=h($tags_val)?>" placeholder="Tag manuali, separati da virgola">
+      <input class="grow" name="title" aria-label="Titolo" maxlength="<?=ENTRY_TITLE_MAX?>" value="<?=h($title_val)?>" placeholder="Titolo (facoltativo — se vuoto lo deduco)">
+      <input class="grow" name="tags" aria-label="Tag" value="<?=h($tags_val)?>" placeholder="Tag manuali, separati da virgola">
     </div>
 
-    <div class="row" style="margin-top:10px; justify-content:space-between">
-      <span class="meta" id="draftState">Le keyword e le correlazioni vengono calcolate al salvataggio.</span>
-      <button class="btn" type="submit">Salva</button>
+    <div class="azioni">
+      <span class="meta" id="draftState" role="status">Le keyword e le correlazioni vengono calcolate al salvataggio.</span>
+      <button class="btn go" type="submit">Salva</button>
     </div>
   </form>
 
-  <div class="card">
-    <b>Ultime voci</b>
+  <div class="card" style="margin-top:28px">
+    <h2>Ultime voci</h2>
     <?php if (!$recent): ?>
-      <div class="meta" style="margin-top:8px">Nessuna voce ancora. Questa sara' la prima.</div>
+      <div class="meta" style="margin-top:8px">Nessuna voce ancora. Questa sarà la prima.</div>
     <?php else: ?>
       <ul class="small" style="margin-top:8px">
         <?php foreach ($recent as $r): ?>
           <li>
             <a href="<?=h(entry_url($r))?>"><b><?=h((string)($r['title'] ?: first_line((string)$r['body'], 70)))?></b></a>
-            <span class="badge"><?=h((string)$r['source'])?></span>
-            <div class="meta"><?=h(fmt_dt((string)$r['created_at']))?> · <?=h((string)$r['slug'])?></div>
+            <div class="meta"><?=h(fmt_dt((string)$r['created_at']))?></div>
           </li>
         <?php endforeach; ?>
       </ul>
     <?php endif; ?>
   </div>
-</div>
+<?php page_end(); ?>

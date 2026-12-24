@@ -13,7 +13,7 @@ require_login();
 $site = (string)(cfg()['site_name'] ?? 'snippet');
 $db = db_ro();
 $eid = entry_resolve_ref($db, trim((string)($_GET['e'] ?? '')));
-if ($eid === null) { http_response_code(404); die('Voce non trovata.'); }
+if ($eid === null) { not_found('Voce non trovata'); }
 $e = $db->querySingle('SELECT id, slug, title, body, raw, created_at, updated_at FROM entries WHERE id=' . $eid, true);
 $self = 'history.php?e=' . rawurlencode((string)$e['slug']);
 
@@ -46,22 +46,11 @@ $flash = flash_take();
 $revs = revisions_for_entry($db, $eid);
 $label = (string)($e['title'] ?: first_line((string)$e['body'], 80));
 ?>
-<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="assets/style.css">
-<meta name="theme-color" content="#2f6feb">
-<link rel="manifest" href="manifest.php">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
-<script src="assets/pwa.js" defer></script>
-<title><?=h($site)?> — Cronologia <?=h((string)$e['slug'])?></title>
-<?php render_header('Cronologia', ''); ?>
-
-<div class="wrap">
-  <?php if ($flash): ?><div class="card"><b><?= $flash[0] === 'ok' ? 'OK:' : 'Errore:' ?></b> <?=h((string)$flash[1])?></div><?php endif; ?>
+<?php page_start('Cronologia', 'diary', ['doc' => 'Cronologia ' . (string)$e['slug']]); ?>
+  <?php notice($flash); ?>
 
   <div class="card">
-    <b><a href="<?=h(entry_url($e))?>"><?=h($label)?></a></b>
+    <h2><a href="<?=h(entry_url($e))?>"><?=h($label)?></a></h2>
     <div class="meta" style="margin-top:6px">
       Versione attuale del <?=h(fmt_dt((string)($e['updated_at'] ?: $e['created_at'])))?>.
       <?php if (!$revs): ?>Nessuna versione precedente.<?php else: ?>
@@ -78,7 +67,7 @@ $label = (string)($e['title'] ?: first_line((string)$e['body'], 80));
 
   <?php $next = (string)$e['raw']; foreach ($revs as $v): ?>
   <div class="card">
-    <b><?=h(fmt_dt((string)$v['saved_at']))?></b>
+    <h2><?=h(fmt_dt((string)$v['saved_at']))?></h2>
     <div class="meta"><?=h((string)$v['reason'])?> · sostituita il <?=h(fmt_dt((string)$v['replaced_at']))?><?php if ((string)$v['editor'] !== ''): ?> da <?=h((string)$v['editor'])?><?php endif; ?></div>
     <div class="small text-scroll diff" style="margin-top:8px"><?=text_diff_html((string)$v['raw'], $next)?></div>
     <div class="btns" style="margin-top:10px">
@@ -97,4 +86,4 @@ $label = (string)($e['title'] ?: first_line((string)$e['body'], 80));
     </div>
   </div>
   <?php $next = (string)$v['raw']; endforeach; ?>
-</div>
+<?php page_end(); ?>

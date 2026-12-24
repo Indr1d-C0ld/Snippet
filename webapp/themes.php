@@ -36,34 +36,23 @@ function theme_detail(SQLite3 $db, int $tid): array {
   return $out;
 }
 
-$title = $tid > 0 && isset($themes[$tid]) ? 'Tema: ' . $themes[$tid]['label'] : 'Temi';
+$title = $tid > 0 && isset($themes[$tid]) ? (string)$themes[$tid]['label'] : 'Temi';
 ?>
-<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="assets/style.css">
-<meta name="theme-color" content="#2f6feb">
-<link rel="manifest" href="manifest.php">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
-<script src="assets/pwa.js" defer></script>
-<title><?=h($site)?> — <?=h($title)?></title>
-<?php render_header($title, 'themes'); ?>
-
-<div class="wrap">
+<?php page_start($title, 'themes'); ?>
 <?php if ($tid > 0): ?>
   <?php if (!isset($themes[$tid])): ?>
     <div class="card">Tema non trovato (i temi si ricalcolano: forse è cambiato). <a href="themes.php">Tutti i temi</a></div>
   <?php else: $t = $themes[$tid]; $d = theme_detail($db, $tid); ?>
     <div class="card">
       <div class="row" style="justify-content:space-between">
-        <b><?=h((string)$t['label'])?></b>
-        <a class="btn" href="themes.php">← tutti i temi</a>
+        <h2>In breve</h2>
+        <a class="btn" href="themes.php">Tutti i temi</a>
       </div>
       <div class="meta" style="margin-top:6px"><?= (int)$t['size'] ?> voci · dal <?=h(fmt_dt((string)$t['first'], false))?> al <?=h(fmt_dt((string)$t['last'], false))?>
         <?php if (trim((string)$t['terms']) !== ''): ?> · termini: <?=h(str_replace(',', ', ', (string)$t['terms']))?><?php endif; ?></div>
       <?php if ($d['persons'] || $d['tags']): ?>
         <div class="row" style="margin-top:10px">
-          <?php foreach ($d['persons'] as $p): ?><a class="badge red-stamp" href="people.php?id=<?= (int)$p['id'] ?>">👤 <?=h((string)$p['name'])?></a><?php endforeach; ?>
+          <?php foreach ($d['persons'] as $p): ?><a class="badge red-stamp" href="people.php?id=<?= (int)$p['id'] ?>"><?=icon('persone')?> <?=h((string)$p['name'])?></a><?php endforeach; ?>
           <?php foreach ($d['tags'] as $g): ?><a class="badge" href="tags.php?tag=<?=urlencode((string)$g['name'])?>"><?=h((string)$g['name'])?> · <?= (int)$g['c'] ?></a><?php endforeach; ?>
         </div>
       <?php endif; ?>
@@ -90,9 +79,9 @@ $title = $tid > 0 && isset($themes[$tid]) ? 'Tema: ' . $themes[$tid]['label'] : 
   <?php foreach ($themes as $id => $t): $d = theme_detail($db, $id); ?>
     <div class="card">
       <div class="row" style="justify-content:space-between">
-        <a href="themes.php?id=<?=$id?>"><b><?=h((string)$t['label'])?></b></a>
-        <span class="meta"><?= (int)$t['size'] ?> voci<?php if ((int)$t['recent'] > 0): ?> · <b><?= (int)$t['recent'] ?> recenti</b><?php endif; ?>
-          · <?=h(fmt_dt((string)$t['first'], false))?> → <?=h(fmt_dt((string)$t['last'], false))?></span>
+        <h2><a href="themes.php?id=<?=$id?>"><?=h((string)$t['label'])?></a></h2>
+        <span class="meta"><?= (int)$t['size'] ?> voci<?php if ((int)$t['recent'] > 0): ?> · <b><?= (int)$t['recent'] ?> di recente</b><?php endif; ?>
+          · <?=h(fmt_dt((string)$t['first'], false))?> – <?=h(fmt_dt((string)$t['last'], false))?></span>
       </div>
       <ul class="small" style="margin-top:6px">
         <?php foreach (array_slice($d['entries'], 0, 5) as $x): ?>
@@ -103,10 +92,10 @@ $title = $tid > 0 && isset($themes[$tid]) ? 'Tema: ' . $themes[$tid]['label'] : 
       </ul>
       <?php if ($d['persons']): ?>
         <div class="row" style="margin-top:6px">
-          <?php foreach ($d['persons'] as $p): ?><a class="badge red-stamp" href="people.php?id=<?= (int)$p['id'] ?>">👤 <?=h((string)$p['name'])?></a><?php endforeach; ?>
+          <?php foreach ($d['persons'] as $p): ?><a class="badge red-stamp" href="people.php?id=<?= (int)$p['id'] ?>"><?=icon('persone')?> <?=h((string)$p['name'])?></a><?php endforeach; ?>
         </div>
       <?php endif; ?>
     </div>
   <?php endforeach; ?>
 <?php endif; ?>
-</div>
+<?php page_end(); ?>

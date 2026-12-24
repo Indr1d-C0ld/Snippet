@@ -4,10 +4,12 @@
    offline.html). Allegati e dati del diario non finiscono mai in cache.
    Non tocca mai le richieste non-GET (POST verso ingest/compose). */
 
-const CACHE = 'snippet-v2';
+const CACHE = 'snippet-v3';
 const PRECACHE = [
   'assets/style.css',
+  'assets/theme.js',
   'assets/pwa.js',
+  'assets/app.js',
   'assets/map.js',
   'assets/icon-192.png',
   'assets/icon-512.png',

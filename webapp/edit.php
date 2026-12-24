@@ -12,7 +12,7 @@ if ($ref === '') { http_response_code(400); die('Parametro e mancante.'); }
 
 $db = db_ro();
 $eid = entry_resolve_ref($db, $ref);
-if ($eid === null) { http_response_code(404); die('Voce non trovata: ' . h($ref)); }
+if ($eid === null) { not_found('Voce non trovata'); }
 
 $e = $db->querySingle('SELECT * FROM entries WHERE id=' . $eid, true);
 $err = '';
@@ -53,37 +53,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   }
 }
 ?>
-<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="assets/style.css">
-<meta name="theme-color" content="#2f6feb">
-<link rel="manifest" href="manifest.php">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
-<script src="assets/pwa.js" defer></script>
-<title><?=h($site)?> — Modifica <?=h((string)$e['slug'])?></title>
-
-<?php render_header('Modifica ' . (string)$e['slug'], ''); ?>
-
-<div class="wrap">
-  <?php if ($err): ?>
-    <div class="card"><b>Non salvata:</b> <?=h($err)?></div>
-  <?php endif; ?>
+<?php page_start('Modifica ' . (string)$e['slug'], 'diary'); ?>
+  <?php notice($err !== '' ? ['err', $err] : null); ?>
   <div id="currentBox" class="card"<?= $changed ? '' : ' hidden' ?>>
     <b>Versione attuale della voce</b>
     <div class="small text-scroll" style="margin-top:8px; white-space:pre-wrap"><?= $changed ? h((string)$e['raw']) : '' ?></div>
   </div>
-  <div id="draftBox" class="card" hidden></div>
+  <div id="draftBox" hidden></div>
 
-  <form method="post" class="card compose" id="editForm" data-draft="edit:<?=h((string)$e['slug'])?>">
+  <form method="post" class="compose" id="editForm" data-draft="edit:<?=h((string)$e['slug'])?>">
     <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
     <input type="hidden" name="base" value="<?=h($base)?>">
     <div class="meta">Testo grezzo (direttive, #tag e [[..]] inclusi). Lo slug <code><?=h((string)$e['slug'])?></code> non cambia.</div>
-    <textarea name="raw" class="compose-body" autofocus><?=h($raw_val)?></textarea>
-    <div class="row" style="margin-top:10px; justify-content:space-between">
+    <textarea name="raw" class="compose-body" aria-label="Testo grezzo della voce" autofocus><?=h($raw_val)?></textarea>
+    <div class="azioni">
       <a class="btn" href="<?=h(entry_url($e))?>" data-discard>Annulla</a>
-      <span class="meta" id="draftState"></span>
-      <button class="btn" type="submit">Salva modifiche</button>
+      <span class="meta" id="draftState" role="status"></span>
+      <button class="btn go" type="submit">Salva modifiche</button>
     </div>
   </form>
-</div>
+<?php page_end(); ?>

@@ -21,6 +21,7 @@ declare(strict_types=1);
 require __DIR__ . '/_guard.php';
 require __DIR__ . '/../lib_nlp.php';
 require __DIR__ . '/../lib_search.php';
+require __DIR__ . '/../lib_view.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
   api_json(['ok' => false, 'error' => 'POST richiesto'], 405);
@@ -176,11 +177,6 @@ function b_entry_full(SQLite3 $db, int $eid): array {
 }
 
 /** Estremi UTC [inizio, fine] di un giorno locale 'AAAA-MM-GG'. */
-function b_day_bounds(string $ymd): array {
-  $s = (new DateTime($ymd . ' 00:00:00', tzobj()))->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
-  $e = (new DateTime($ymd . ' 23:59:59', tzobj()))->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
-  return [$s, $e];
-}
 
 /** Impostazioni del bot (tabella kv, prefisso "bot."), con i default. */
 const BOT_SETTINGS = [
@@ -614,21 +610,9 @@ try {
 
   /* ------------------- ricordi, digest, promemoria ------------------- */
 
-  case 'memories': {
-    $today = new DateTime('now', tzobj());
-    $periods = ['una settimana fa' => '-7 days', 'un mese fa' => '-1 month', 'tre mesi fa' => '-3 months',
-                'sei mesi fa' => '-6 months', 'un anno fa' => '-1 year'];
-    for ($y = 2; $y <= 10; $y++) $periods["$y anni fa"] = "-$y years";
-    $out = [];
-    foreach ($periods as $label => $mod) {
-      $d = (clone $today)->modify($mod)->format('Y-m-d');
-      [$a, $b] = b_day_bounds($d);
-      $items = b_list($db, 'SELECT * FROM entries WHERE archived = 0 AND created_at BETWEEN :a AND :b ORDER BY created_at',
-                      [':a' => [$a, SQLITE3_TEXT], ':b' => [$b, SQLITE3_TEXT]]);
-      if ($items) $out[] = ['label' => $label, 'date' => fmt_day($d), 'items' => $items];
-    }
-    api_json(['ok' => true, 'groups' => $out]);
-  }
+  case 'memories':
+    api_json(['ok' => true, 'groups' => array_map(static fn($m) => [
+      'label' => $m['label'], 'date' => fmt_day($m['day']), 'items' => array_map('b_row', $m['items'])], memories($db))]);
 
   case 'digest': {
     $days = max(1, min(31, (int)($in['days'] ?? 7)));

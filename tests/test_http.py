@@ -315,9 +315,60 @@ class Ingest(unittest.TestCase):
 
 class Pagine(unittest.TestCase):
     def test_tutte_si_aprono(self):
-        for p in ("compose", "diary", "search", "tags", "people", "themes", "map", "map_data", "stats", "export", "profile", "trash", "manifest"):
+        for p in ("today", "more", "compose", "diary", "search", "tags", "people", "themes", "map", "map_data", "stats", "export", "profile", "trash", "manifest"):
             with self.subTest(p):
                 self.assertEqual(WEB(p + ".php")[0], 200)
+
+    def test_pagina_oggi(self):
+        now = time.localtime()
+        if now.tm_mon == 2 and now.tm_mday > 27:
+            self.skipTest("fine febbraio: due anni fa il giorno puo' mancare")
+        for y, title in ((2, "Due anni esatti"), (3, "Altro giorno")):
+            d = f"{now.tm_mday:02d}/{now.tm_mon:02d}" if y == 2 else ("02/01" if now.tm_mon == 1 and now.tm_mday == 1 else "01/01")
+            self.assertTrue(WEB.save(f"# {title}\n\nTesto di allora.\n\n#ricordo\n!data: {d}/{now.tm_year - y} 12:00")["ok"])
+        page = WEB("today.php")[1]
+        self.assertIn("2 anni fa", page)
+        self.assertIn("Due anni esatti", page)
+        self.assertNotIn("Altro giorno", page)
+        self.assertIn('id="composeForm"', page)
+        self.assertIn("Due anni esatti", [i["label"] for g in bot("memories")["groups"] for i in g["items"]])
+
+    def test_diario_filtri(self):
+        a = WEB.save("# Voce fissata\n\nTesto <b>intero</b> da leggere.\n\n#filtro\n!pin\n!data: 05/03/2024 10:00")
+        b = WEB.save("# Voce comune\n\nAltro testo.\n\n#filtro\n!data: 06/03/2024 10:00")
+        self.assertTrue(a["ok"] and b["ok"])
+        page = WEB("diary.php?tag=filtro")[1]
+        self.assertIn("Testo &lt;b&gt;intero&lt;/b&gt; da leggere.", page)
+        self.assertIn("mercoledì 6 marzo 2024", page)
+        self.assertIn('aria-label="martedì 5 marzo, 1 voce"', page)
+        only = WEB("diary.php?tag=filtro&pinned=1")[1]
+        self.assertIn("Voce fissata", only)
+        self.assertNotIn("Voce comune", only)
+        day = WEB("diary.php?range=day&day=2024-03-06")[1]
+        self.assertIn("Voce comune", day)
+        self.assertNotIn("Voce fissata", day)
+        for q in ("day=2024-02-31&range=day", "cal=2024-13", "cal[]=1", "tag[]=x", "page=999", "photo=1&audio=1&archived=1"):
+            self.assertEqual(WEB("diary.php?" + q)[0], 200, q)
+
+    def test_ricerca_rapida(self):
+        WEB.save("# Lampada verde\n\nDa riparare in officina.\n\n#officina")
+        items = lambda q: json.loads(WEB("quick.php", {"q": q})[1])["items"]
+        self.assertIn("Lampada verde", [i["title"] for i in items("lamp")])
+        self.assertIn("#officina", [i["title"] for i in items("offi")])
+        self.assertIn("diary.php", [i["url"] for i in items("dia")])
+        self.assertTrue(items(""))
+        for q in ('"', "l'(", "tag:", "%", "* AND", "NEAR("):
+            self.assertIsInstance(items(q), list, q)
+        self.assertEqual(json.loads(Browser()("quick.php", {"q": "lamp"})[1]), {"ok": False, "login": True, "items": []})
+
+    def test_struttura_comune(self):
+        for p in ("today", "diary", "search", "people", "map", "entry.php?e=inesistente"):
+            with self.subTest(p):
+                st, page = WEB(p if ".php" in p else p + ".php")[:2]
+                self.assertEqual(st, 404 if "inesistente" in p else 200)
+                for once in ('<html lang="it">', "<main ", "<h1>", 'class="tabs"', 'id="quick"', "</html>"):
+                    self.assertEqual(page.count(once), 1, once)
+        self.assertNotIn('class="tabs"', Browser()("login.php")[1])
 
     def test_tag_di_piu_parole(self):
         slug = WEB.save("Il treno corre", tags="alta velocità")["url"].split("e=")[1]

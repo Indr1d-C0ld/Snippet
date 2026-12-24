@@ -304,21 +304,14 @@ function require_login_keep(string ...$fields): void {
   }
   $text = trim(implode("\n\n", array_filter(array_map(static fn($f) => (string)($_POST[$f] ?? ''), $fields))));
   $next = (string)($_SERVER['REQUEST_URI'] ?? '');
+  require_once __DIR__ . '/nav.php';
+  page_start('Sessione scaduta', '', ['sub' => 'Il testo non è ancora stato salvato']);
   ?>
-<!doctype html>
-<html lang="it">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="assets/style.css">
-<title>Sessione scaduta</title>
-<header><b>Sessione scaduta</b><div class="meta">Il testo non e' ancora stato salvato</div></header>
-<div class="wrap"><div class="card">
   <p>Copia il testo da qui, poi accedi di nuovo e incollalo.</p>
-  <textarea class="compose-body" readonly><?=h($text)?></textarea>
-  <div class="btns" style="margin-top:10px"><a class="btn" target="_blank" href="login.php?next=<?=h(urlencode($next))?>">Accedi in un'altra scheda</a></div>
-</div></div>
-</html>
+  <textarea class="compose-body" aria-label="Testo non salvato" readonly><?=h($text)?></textarea>
+  <div class="azioni"><a class="btn go" target="_blank" href="login.php?next=<?=h(urlencode($next))?>">Accedi in un'altra scheda</a></div>
   <?php
+  page_end();
   exit;
 }
 

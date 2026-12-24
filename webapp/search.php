@@ -103,26 +103,95 @@ function search_page_url(int $n): string {
   return 'search.php?' . http_build_query(array_filter($p, static fn($v) => $v !== '' && $v !== null));
 }
 ?>
-<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="assets/style.css">
-<meta name="theme-color" content="#2f6feb">
-<link rel="manifest" href="manifest.php">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
-<script src="assets/pwa.js" defer></script>
-<title><?=h($site)?> — Cerca</title>
+<?php page_start('Cerca', 'search'); ?>
+  <?php notice($flash); ?>
 
-<?php render_header('Cerca', 'search'); ?>
+  <form method="get" class="card">
+    <div class="row">
+      <input class="grow" name="q" type="search" value="<?=h($q)?>" aria-label="Cerca nel diario"<?= $q === '' ? ' autofocus' : '' ?>
+             placeholder='cosa cerchi… (anche: tag:lavoro persona:jamal da:01/09/2026)'>
+      <select name="mode" aria-label="Come cercare" style="width:auto">
+        <?php foreach (['auto' => $ml_on ? 'parole + significato' : 'parole', 'parole' => 'solo parole', 'significato' => 'per significato'] as $k => $lab):
+          if ($k === 'significato' && !$ml_on) continue; ?>
+          <option value="<?=$k?>" <?= $mode === $k ? 'selected' : '' ?>><?=h($lab)?></option>
+        <?php endforeach; ?>
+      </select>
+      <select name="sort" aria-label="Ordine" style="width:auto">
+        <option value="rel" <?= $sort === 'rel' ? 'selected' : '' ?>>per rilevanza</option>
+        <option value="date" <?= $sort === 'date' ? 'selected' : '' ?>>per data</option>
+      </select>
+      <select name="limit" aria-label="Risultati per pagina" style="width:auto">
+        <?php foreach ([10, 25, 50, 100] as $n): ?>
+          <option value="<?=$n?>" <?= $limit === $n ? 'selected' : '' ?>><?=$n?>/pag</option>
+        <?php endforeach; ?>
+      </select>
+      <label class="meta" style="display:flex;align-items:center;gap:6px">
+        <input type="checkbox" name="archived" value="1" <?= $show_archived ? 'checked' : '' ?> style="width:auto"> archiviate
+      </label>
+      <button class="btn go" type="submit">Cerca</button>
+    </div>
+    <div class="meta" style="margin-top:6px">
+      Filtri: <span class="badge">tag:lavoro</span> <span class="badge">persona:jamal</span>
+      <span class="badge">persona:"Mario Scarpati"</span> <span class="badge">da:01/09/2026</span>
+      <span class="badge">a:09/2026</span> <span class="badge">tema:2</span> <span class="badge">fonte:telegram</span>
+      · Parole: <span class="badge">diario NOT cucina</span> <span class="badge">"una frase"</span> <span class="badge">berl*</span>
+      <?php if ($ml_on): ?>· Per significato: descrivi a parole tue, es. <span class="badge">litigi in ufficio</span><?php endif; ?>
+    </div>
+  </form>
 
-<div class="wrap">
-  <?php if ($flash): ?>
-    <div class="card"><b><?= $flash[0] === 'ok' ? 'OK:' : 'Errore:' ?></b> <?=h((string)$flash[1])?></div>
+  <?php notice($err !== '' ? ['err', $err] : null); ?>
+
+  <?php if ($q !== '' && !$err): ?>
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <div>
+          <h2><?= $total === 1 ? '1 risultato' : "$total risultati" ?></h2>
+          <span class="meta"> · <?=h($MODE_LABEL[$res['mode']] ?? $res['mode'])?></span>
+          <?php if ($res['parsed']['desc'] !== ''): ?><span class="meta"> · <?=h($res['parsed']['desc'])?></span><?php endif; ?>
+          <?php if ($pages > 1): ?><span class="meta"> · pagina <?=$page?>/<?=$pages?></span><?php endif; ?>
+          <?php if ($res['note'] !== ''): ?><div class="meta"><?=h($res['note'])?></div><?php endif; ?>
+        </div>
+        <form method="post" class="row" style="gap:6px; flex-wrap:nowrap">
+          <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+          <input type="hidden" name="action" value="save">
+          <input type="hidden" name="q" value="<?=h($q)?>">
+          <input type="hidden" name="ret" value="search.php?<?=h($cur_qs)?>">
+          <input name="name" maxlength="80" aria-label="Nome della ricerca" placeholder="nome ricerca…" required>
+          <button class="btn" type="submit" style="flex:none">Salva ricerca</button>
+        </form>
+      </div>
+      <hr>
+      <?php if (!$rows): ?>
+        <div class="meta">Nessun risultato.</div>
+      <?php endif; ?>
+      <?php foreach ($rows as $r): ?>
+        <div class="result-entry">
+          <div class="row" style="gap:6px">
+            <a href="<?=h(entry_url($r))?>"><b><?=h((string)($r['title'] ?: first_line((string)$r['body'], 80)))?></b></a>
+            <span class="badge"><?=h((string)$r['source'])?></span>
+            <span class="meta"><?=h(fmt_dt((string)$r['created_at']))?> · <?=h((string)$r['slug'])?></span>
+            <?php if ($r['sim'] !== null): ?><span class="badge" title="affinità di significato"><?= (int)round($r['sim'] * 100) ?>%</span><?php endif; ?>
+          </div>
+          <?php if (!empty($r['snip'])): ?>
+            <div class="small result-snippet"><?= str_replace(["\x02", "\x03"], ['<mark>', '</mark>'], h((string)$r['snip'])) ?></div>
+          <?php else: ?>
+            <div class="small result-snippet"><?=h(mb_substr(trim(preg_replace('/\s+/', ' ', (string)$r['body']) ?? ''), 0, 200, 'UTF-8'))?>…</div>
+          <?php endif; ?>
+        </div>
+      <?php endforeach; ?>
+
+      <?php if ($pages > 1): ?>
+        <div class="btns" style="justify-content:center; margin-top:14px">
+          <?php if ($page > 1): ?><a class="btn" href="<?=h(search_page_url($page - 1))?>">Precedente</a><?php endif; ?>
+          <span class="meta" style="align-self:center">&nbsp;<?=$page?> / <?=$pages?>&nbsp;</span>
+          <?php if ($page < $pages): ?><a class="btn" href="<?=h(search_page_url($page + 1))?>">Successiva</a><?php endif; ?>
+        </div>
+      <?php endif; ?>
+    </div>
   <?php endif; ?>
-
   <?php if ($saved): ?>
     <div class="card">
-      <b>Ricerche salvate</b>
+      <h2>Ricerche salvate</h2>
       <hr>
       <?php foreach ($saved as $s): ?>
         <div class="row" style="justify-content:space-between; margin:6px 0">
@@ -141,91 +210,4 @@ function search_page_url(int $n): string {
       <?php endforeach; ?>
     </div>
   <?php endif; ?>
-
-  <form method="get" class="card">
-    <div class="row">
-      <input class="grow" name="q" value="<?=h($q)?>" autofocus
-             placeholder='cosa cerchi… (anche: tag:lavoro persona:jamal da:01/09/2026)'>
-      <select name="mode" title="come cercare">
-        <?php foreach (['auto' => $ml_on ? 'parole + significato' : 'parole', 'parole' => 'solo parole', 'significato' => 'per significato'] as $k => $lab):
-          if ($k === 'significato' && !$ml_on) continue; ?>
-          <option value="<?=$k?>" <?= $mode === $k ? 'selected' : '' ?>><?=h($lab)?></option>
-        <?php endforeach; ?>
-      </select>
-      <select name="sort">
-        <option value="rel" <?= $sort === 'rel' ? 'selected' : '' ?>>per rilevanza</option>
-        <option value="date" <?= $sort === 'date' ? 'selected' : '' ?>>per data</option>
-      </select>
-      <select name="limit">
-        <?php foreach ([10, 25, 50, 100] as $n): ?>
-          <option value="<?=$n?>" <?= $limit === $n ? 'selected' : '' ?>><?=$n?>/pag</option>
-        <?php endforeach; ?>
-      </select>
-      <label class="meta" style="display:flex;align-items:center;gap:6px">
-        <input type="checkbox" name="archived" value="1" <?= $show_archived ? 'checked' : '' ?> style="width:auto"> archiviate
-      </label>
-      <button class="btn" type="submit">Cerca</button>
-    </div>
-    <div class="meta" style="margin-top:6px">
-      Filtri: <span class="badge">tag:lavoro</span> <span class="badge">persona:jamal</span>
-      <span class="badge">persona:"Mario Scarpati"</span> <span class="badge">da:01/09/2026</span>
-      <span class="badge">a:09/2026</span> <span class="badge">tema:2</span> <span class="badge">fonte:telegram</span>
-      · Parole: <span class="badge">diario NOT cucina</span> <span class="badge">"una frase"</span> <span class="badge">berl*</span>
-      <?php if ($ml_on): ?>· Per significato: descrivi a parole tue, es. <span class="badge">litigi in ufficio</span><?php endif; ?>
-    </div>
-  </form>
-
-  <?php if ($err): ?>
-    <div class="card"><b>Errore:</b> <?=h($err)?></div>
-  <?php endif; ?>
-
-  <?php if ($q !== '' && !$err): ?>
-    <div class="card">
-      <div class="row" style="justify-content:space-between">
-        <div>
-          <b><?=$total?> risultati</b>
-          <span class="meta"> · <?=h($MODE_LABEL[$res['mode']] ?? $res['mode'])?></span>
-          <?php if ($res['parsed']['desc'] !== ''): ?><span class="meta"> · <?=h($res['parsed']['desc'])?></span><?php endif; ?>
-          <?php if ($pages > 1): ?><span class="meta"> · pagina <?=$page?>/<?=$pages?></span><?php endif; ?>
-          <?php if ($res['note'] !== ''): ?><div class="meta">⚠ <?=h($res['note'])?></div><?php endif; ?>
-        </div>
-        <form method="post" class="row" style="gap:6px">
-          <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
-          <input type="hidden" name="action" value="save">
-          <input type="hidden" name="q" value="<?=h($q)?>">
-          <input type="hidden" name="ret" value="search.php?<?=h($cur_qs)?>">
-          <input name="name" maxlength="80" placeholder="nome ricerca…" required>
-          <button class="btn" type="submit">Salva ricerca</button>
-        </form>
-      </div>
-      <hr>
-      <?php if (!$rows): ?>
-        <div class="meta">Nessun risultato.</div>
-      <?php endif; ?>
-      <?php foreach ($rows as $r): ?>
-        <div class="result-entry">
-          <div class="row" style="gap:6px">
-            <a href="<?=h(entry_url($r))?>"><b><?=h((string)($r['title'] ?: first_line((string)$r['body'], 80)))?></b></a>
-            <span class="badge"><?=h((string)$r['source'])?></span>
-            <span class="meta"><?=h(fmt_dt((string)$r['created_at']))?> · <?=h((string)$r['slug'])?></span>
-            <?php if ($r['sim'] !== null): ?><span class="badge" title="affinità di significato">🧭 <?= (int)round($r['sim'] * 100) ?>%</span><?php endif; ?>
-          </div>
-          <?php if (!empty($r['snip'])): ?>
-            <div class="small result-snippet"><?= str_replace(["\x02", "\x03"], ['<mark>', '</mark>'], h((string)$r['snip'])) ?></div>
-          <?php else: ?>
-            <div class="small result-snippet"><?=h(mb_substr(trim(preg_replace('/\s+/', ' ', (string)$r['body']) ?? ''), 0, 200, 'UTF-8'))?>…</div>
-          <?php endif; ?>
-        </div>
-        <hr>
-      <?php endforeach; ?>
-
-      <?php if ($pages > 1): ?>
-        <div class="btns" style="justify-content:center; margin-top:14px">
-          <?php if ($page > 1): ?><a class="btn" href="<?=h(search_page_url($page - 1))?>">◀ Prec</a><?php endif; ?>
-          <span class="meta" style="align-self:center">&nbsp;<?=$page?> / <?=$pages?>&nbsp;</span>
-          <?php if ($page < $pages): ?><a class="btn" href="<?=h(search_page_url($page + 1))?>">Succ ▶</a><?php endif; ?>
-        </div>
-      <?php endif; ?>
-    </div>
-  <?php endif; ?>
-</div>
+<?php page_end(); ?>

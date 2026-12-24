@@ -358,7 +358,7 @@
   window.addEventListener('resize', resize);
   if (window.matchMedia) {
     try {
-      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshColors);
+      window.addEventListener('snippet:theme', refreshColors);   // assets/theme.js
     } catch (e) { /* Safari vecchi */ }
   }
 

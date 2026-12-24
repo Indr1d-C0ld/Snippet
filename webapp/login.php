@@ -1,10 +1,11 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
+require __DIR__ . '/nav.php';
 
 // Gia' autenticato.
 if (auth_user() !== null) {
-  header('Location: compose.php');
+  header('Location: today.php');
   exit;
 }
 
@@ -13,7 +14,7 @@ function safe_next(string $n): string {
   if (preg_match('~([A-Za-z0-9_]+\.php(?:\?[^#\s]*)?)$~', trim($n), $m)) {
     return $m[1];
   }
-  return 'compose.php';
+  return 'today.php';
 }
 
 $dbw = db_rw();
@@ -65,7 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !csrf_check()) {
       $dbw->exec('UPDATE users SET last_login_at=datetime(\'now\') WHERE id=' . $uid);
       if (!empty($_POST['remember'])) remember_issue($dbw, $uid);
 
-      header('Location: compose.php');
+      header('Location: today.php');
       exit;
     }
   } elseif ($err === '') {
@@ -104,25 +105,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !csrf_check()) {
 
 $site = (string)(cfg()['site_name'] ?? 'snippet');
 ?>
-<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="assets/style.css">
-<meta name="theme-color" content="#2f6feb">
-<link rel="manifest" href="manifest.php">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
-<script src="assets/pwa.js" defer></script>
-<title><?=h($site)?> — <?= $bootstrap ? 'Primo accesso' : 'Accesso' ?></title>
-
-<header>
-  <b><?=h($site)?></b>
-  <div class="meta"><?= $bootstrap ? 'Creazione dell\'account' : 'Accesso riservato' ?></div>
-</header>
-
-<div class="wrap">
-  <?php if ($err): ?>
-    <div class="card"><b>Errore:</b> <?=h($err)?></div>
-  <?php endif; ?>
+<?php page_start($bootstrap ? 'Primo accesso' : 'Accesso', '', ['sub' => $bootstrap ? 'Creazione dell\'account' : $site]); ?>
+  <?php notice($err !== '' ? ['err', $err] : null); ?>
 
   <form method="post" class="card" autocomplete="off">
     <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
@@ -130,21 +114,21 @@ $site = (string)(cfg()['site_name'] ?? 'snippet');
 
     <?php if ($bootstrap): ?>
       <div class="meta" style="margin-bottom:10px">
-        Non esiste ancora nessun account. Crea qui il tuo: snippet e' mono-utente.
+        Non esiste ancora nessun account. Crea qui il tuo: snippet è mono-utente.
       </div>
     <?php endif; ?>
 
-    <div class="meta">Username</div>
+    <label class="field">Username
     <input name="username" autofocus required
            value="<?=h((string)($_POST['username'] ?? ''))?>"
-           <?= $bootstrap ? 'pattern="[A-Za-z0-9._-]{2,32}"' : '' ?>>
+           <?= $bootstrap ? 'pattern="[A-Za-z0-9._-]{2,32}"' : '' ?>></label>
 
-    <div class="meta" style="margin-top:8px">Password<?= $bootstrap ? ' (min 8 caratteri)' : '' ?></div>
-    <input type="password" name="password" required <?= $bootstrap ? 'minlength="8"' : '' ?>>
+    <label class="field">Password<?= $bootstrap ? ' (min 8 caratteri)' : '' ?>
+    <input type="password" name="password" required <?= $bootstrap ? 'minlength="8"' : '' ?>></label>
 
     <?php if ($bootstrap): ?>
-      <div class="meta" style="margin-top:8px">Ripeti password</div>
-      <input type="password" name="password2" required minlength="8">
+      <label class="field">Ripeti password
+      <input type="password" name="password2" required minlength="8"></label>
     <?php endif; ?>
 
     <label class="meta" style="display:flex;align-items:center;gap:8px;margin-top:10px">
@@ -153,7 +137,7 @@ $site = (string)(cfg()['site_name'] ?? 'snippet');
     </label>
 
     <div style="margin-top:12px">
-      <button class="btn" type="submit"><?= $bootstrap ? 'Crea account' : 'Accedi' ?></button>
+      <button class="btn go" type="submit"><?= $bootstrap ? 'Crea account' : 'Accedi' ?></button>
     </div>
   </form>
-</div>
+<?php page_end(); ?>

@@ -3,40 +3,38 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#2f6feb">
+<meta name="theme-color" content="#fbfcfd">
+<script src="assets/theme.js"></script>
 <link rel="stylesheet" href="assets/style.css">
 <script src="assets/pwa.js" defer></script>
 <title>snippet — offline</title>
 </head>
 <body>
-<header><b>snippet</b><div class="meta">sei offline</div></header>
+<header class="top"><h1>Senza connessione</h1></header>
 
-<div class="wrap">
-  <div class="card">
-    <b>Nessuna connessione</b>
-    <div class="meta" style="margin-top:6px">
+<main>
+    <p>
       Puoi comunque scrivere: il testo resta su questo dispositivo e parte da
       solo, con la data di adesso, appena torni online.
-    </div>
-  </div>
+    </p>
 
-  <div id="draftBox" class="card" hidden></div>
-  <div id="queueBox" class="card" hidden></div>
+  <div id="draftBox" hidden></div>
+  <div id="queueBox" hidden></div>
 
   <!-- stesso modulo e stessa bozza di compose.php: li gestisce assets/pwa.js -->
-  <form class="card compose" id="composeForm" data-draft="compose">
-    <textarea name="body" class="compose-body" placeholder="Scrivi qui…" autofocus></textarea>
+  <form class="compose" id="composeForm" data-draft="compose">
+    <textarea name="body" class="compose-body" aria-label="Testo della voce" placeholder="Scrivi qui…" autofocus></textarea>
     <div class="row" style="margin-top:10px">
-      <input class="grow" name="title" maxlength="200" placeholder="Titolo (facoltativo)">
-      <input class="grow" name="tags" placeholder="Tag, separati da virgola">
+      <input class="grow" name="title" aria-label="Titolo" maxlength="200" placeholder="Titolo (facoltativo)">
+      <input class="grow" name="tags" aria-label="Tag" placeholder="Tag, separati da virgola">
     </div>
-    <div class="row" style="margin-top:10px; justify-content:space-between">
-      <span class="meta" id="draftState"></span>
-      <button class="btn" type="submit">Salva</button>
+    <div class="azioni">
+      <span class="meta" id="draftState" role="status"></span>
+      <button class="btn go" type="submit">Salva</button>
     </div>
   </form>
 
-  <div class="btns"><a class="btn" href="compose.php">Riprova a collegarti</a></div>
-</div>
+  <div class="btns" style="margin-top:20px"><a class="btn" href="today.php">Riprova a collegarti</a></div>
+</main>
 </body>
 </html>

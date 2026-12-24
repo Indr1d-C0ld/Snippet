@@ -59,32 +59,21 @@ $n = (int)$db->querySingle('SELECT COUNT(*) FROM entries');
 $natt = (int)$db->querySingle('SELECT COUNT(*) FROM attachments');
 $has_pdf = export_chromium() !== '';
 ?>
-<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="assets/style.css">
-<meta name="theme-color" content="#2f6feb">
-<link rel="manifest" href="manifest.php">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
-<script src="assets/pwa.js" defer></script>
-<title><?=h($site)?> — Esporta</title>
-<?php render_header('Esporta', 'export'); ?>
-
-<div class="wrap">
-  <?php if ($flash): ?><div class="card"><b><?= $flash[0] === 'ok' ? 'OK:' : 'Errore:' ?></b> <?=h((string)$flash[1])?></div><?php endif; ?>
+<?php page_start('Esporta', 'export'); ?>
+  <?php notice($flash); ?>
 
   <div class="card">
-    <b>Archivio completo (ZIP)</b>
+    <h2>Archivio completo (ZIP)</h2>
     <div class="meta" style="margin-top:4px">
       Tutte le <?=$n?> voci, una per file Markdown con i metadati in testa (data, tag, persone, tema), ordinate in cartelle
       anno/mese; i <?=$natt?> allegati; un indice <code>README.md</code> e <code>snippet.json</code> con tutto in forma strutturata.
       Si apre con qualunque editor e si importa in Obsidian o Logseq. È anche una copia di sicurezza leggibile senza snippet.
     </div>
-    <a class="btn" href="export.php?fmt=zip" style="margin-top:10px; display:inline-block">⬇ Scarica lo ZIP</a>
+    <a class="btn" href="export.php?fmt=zip" style="margin-top:10px">Scarica lo ZIP</a>
   </div>
 
   <form class="card" method="get">
-    <b>Il libro</b>
+    <h2>Il libro</h2>
     <div class="meta" style="margin-top:4px">Le voci di un periodo impaginate come un libro (A5): copertina, indice per mese, un capitolo per mese.</div>
     <div class="row" style="margin-top:10px">
       <label class="meta">anno
@@ -93,12 +82,12 @@ $has_pdf = export_chromium() !== '';
         </select></label>
       <label class="meta">dal <input type="date" name="from" value="<?=h($from)?>"></label>
       <label class="meta">al <input type="date" name="to" value="<?=h($to)?>"></label>
-      <input class="grow" name="title" value="<?=h($title)?>" placeholder="titolo">
+      <input class="grow" name="title" value="<?=h($title)?>" aria-label="Titolo del libro" placeholder="titolo">
     </div>
     <div class="btns" style="margin-top:10px">
-      <button class="btn" type="submit" name="fmt" value="book" formtarget="_blank">📖 Apri il libro (stampabile)</button>
-      <?php if ($has_pdf): ?><button class="btn" type="submit" name="fmt" value="pdf">⬇ Scarica in PDF</button><?php endif; ?>
+      <button class="btn" type="submit" name="fmt" value="book" formtarget="_blank">Apri il libro (stampabile)</button>
+      <?php if ($has_pdf): ?><button class="btn" type="submit" name="fmt" value="pdf">Scarica in PDF</button><?php endif; ?>
     </div>
     <?php if (!$has_pdf): ?><div class="meta" style="margin-top:6px">Per il PDF: apri il libro e usa Stampa → Salva come PDF.</div><?php endif; ?>
   </form>
-</div>
+<?php page_end(); ?>
