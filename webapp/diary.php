@@ -138,6 +138,7 @@ foreach ($rows as $x) {
   <div class="card">
     <b><?=$total?> voci</b>
     <?php if ($pages > 1): ?><span class="meta"> · pagina <?=$page?>/<?=$pages?></span><?php endif; ?>
+    <a class="meta" href="trash.php" style="float:right">🗑 Cestino</a>
     <hr>
     <?php if (!$rows): ?>
       <div class="meta">Nessuna voce nell'intervallo scelto.</div>

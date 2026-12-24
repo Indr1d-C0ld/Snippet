@@ -34,7 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $name = nlp_tag_normalize((string)($_POST['name'] ?? ''));
     if ($name !== '') {
       $raw = (string)$dbw->querySingle('SELECT raw FROM entries WHERE id=' . $eid);
-      entry_update($dbw, $eid, nlp_merge_tags_into_raw($raw, [$name]), current_user());
+      entry_update($dbw, $eid, nlp_merge_tags_into_raw($raw, [$name]), current_user(), ['reason' => 'tag']);
       flash_set('ok', 'Tag «' . $name . '» aggiunto.');
     }
     header('Location: ' . entry_url($ref)); exit;
@@ -55,9 +55,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     header('Location: ' . entry_url($ref)); exit;
   }
   if ($action === 'delete') {
-    $res = entry_delete($dbw, $eid);   // rimuove anche i file degli allegati
-    flash_set('ok', 'Voce eliminata.' . ($res['files'] ? " Rimossi {$res['files']} allegati." : ''));
-    header('Location: diary.php'); exit;
+    $res = entry_delete($dbw, $eid, current_user());
+    flash_set('ok', "«{$res['label']}» è nel cestino: puoi ripristinarla entro {$res['days']} giorni.");
+    header('Location: trash.php'); exit;
+  }
+  if ($action === 'links_fetch') {
+    // chiesto da questa pagina dopo il caricamento: il salvataggio non aspetta la rete
+    session_write_close();
+    $res = links_fetch_pending($dbw, $eid, 3);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => true, 'fetched' => $res['ok'], 'failed' => $res['error']]);
+    exit;
   }
   http_response_code(400); die('Azione non valida.');
 }
@@ -138,6 +146,9 @@ $candidates = nlp_person_candidates($db, (string)$e['title'] . "\n" . (string)$e
 $brief = entries_brief($db, array_merge(array_keys($related), $mentions_out, $mentions_in, array_keys($neighbors)));
 
 $links = links_for_entry($db, $eid);
+$links_pending = (cfg()['link_fetch'] ?? true) !== false
+  && in_array('pending', array_column($links, 'status'), true);
+$versions = (int)$db->querySingle('SELECT COUNT(*) FROM entry_revisions WHERE entry_id=' . $eid);
 $attachments = [];
 $rs = $db->query('SELECT id, kind, orig_name, mime, bytes, transcript, transcript_status FROM attachments WHERE entry_id=' . $eid . ' ORDER BY id ASC');
 while ($rs && ($r = $rs->fetchArray(SQLITE3_ASSOC))) $attachments[] = $r;
@@ -193,6 +204,7 @@ function brief_label(?array $b): string {
       <hr>
       <div class="btns">
         <a class="btn" href="edit.php?e=<?=rawurlencode((string)$e['slug'])?>">Modifica</a>
+        <?php if ($versions): ?><a class="btn" href="history.php?e=<?=rawurlencode((string)$e['slug'])?>">Cronologia (<?=$versions?>)</a><?php endif; ?>
         <form method="post" style="display:inline">
           <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
           <input type="hidden" name="action" value="<?= (int)$e['pinned'] === 1 ? 'unpin' : 'pin' ?>">
@@ -203,7 +215,7 @@ function brief_label(?array $b): string {
           <input type="hidden" name="action" value="<?= (int)$e['archived'] === 1 ? 'unarchive' : 'archive' ?>">
           <button class="btn" type="submit"><?= (int)$e['archived'] === 1 ? 'Ripristina' : 'Archivia' ?></button>
         </form>
-        <form method="post" style="display:inline" onsubmit="return confirm('Eliminare definitivamente questa voce?')">
+        <form method="post" style="display:inline" onsubmit="return confirm('Spostare questa voce nel cestino? Potrai ripristinarla entro <?=trash_days()?> giorni.')">
           <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
           <input type="hidden" name="action" value="delete">
           <button class="btn" type="submit">Elimina</button>
@@ -213,7 +225,7 @@ function brief_label(?array $b): string {
 
     <div class="card">
       <b>Note (<?=count($notes)?>)</b>
-      <form id="noteForm" style="margin-top:8px">
+      <form id="noteForm" data-draft="note:<?=h((string)$e['slug'])?>" style="margin-top:8px">
         <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
         <input type="hidden" name="action" value="add">
         <input type="hidden" name="entry_id" value="<?=$eid?>">
@@ -412,20 +424,24 @@ function brief_label(?array $b): string {
 </div>
 
 <script>
+<?php if ($links_pending): ?>
+(async () => {   // anteprime dei link appena citati
+  const fd = new FormData();
+  fd.set('csrf', '<?=h(csrf_token())?>');
+  fd.set('action', 'links_fetch');
+  try {
+    const r = await fetch(location.href, { method: 'POST', body: fd });
+    const j = await r.json();
+    const busy = document.querySelector('#noteForm textarea').value.trim() !== '' || document.querySelector('audio')?.currentTime > 0;
+    if (j.ok && j.fetched + j.failed > 0 && !busy) location.reload();
+  } catch (e) { /* ci pensa la manutenzione notturna */ }
+})();
+<?php endif; ?>
 const nf = document.getElementById('noteForm');
-const nm = document.getElementById('noteMsg');
-nf.addEventListener('submit', async (ev) => {
-  ev.preventDefault();
-  nm.textContent = 'Salvataggio…';
-  const r = await fetch('notes.php', { method: 'POST', body: new FormData(nf) });
-  const j = await r.json().catch(() => null);
-  if (!j || !j.ok) { nm.textContent = 'Errore: ' + (j?.error || 'imprevisto'); return; }
-  location.reload();
-});
 async function delNote(id) {
   if (!confirm('Eliminare la nota #' + id + '?')) return;
   const fd = new FormData();
-  fd.set('csrf', '<?=h(csrf_token())?>');
+  fd.set('csrf', nf.elements.csrf.value);   // pwa.js lo tiene aggiornato
   fd.set('action', 'delete');
   fd.set('id', String(id));
   const r = await fetch('notes.php', { method: 'POST', body: fd });

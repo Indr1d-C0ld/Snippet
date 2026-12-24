@@ -47,6 +47,10 @@ group('nlp: persone', function () {
         'nessun luogo/software/-ismo fra i probabili');
   check(!in_array('Oggi', nlp_person_candidates($db, $txt, [], 10)), 'parola maiuscola a inizio frase ignorata');
 
+  $c = nlp_person_candidates($db, 'Ho comprato una rosa al mercato. La Rosa del Mercato costava poco, come dice Nathan.', [], 6);
+  eq(array_values(array_intersect($c, ['Rosa', 'Mercato'])), [], 'parole usate anche in minuscolo: nomi comuni, non persone');
+  check(in_array('Nathan', $c, true), 'e un nome vero nella stessa frase resta');
+
   $pid = person_add($db, 'Mario Scarpati', 'Scarpati');
   $a = save($db, "Uno :: ho visto Mario Scarpati, poi ancora Scarpati");
   $b = save($db, "Due :: #marioscarpati al bar");

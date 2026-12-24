@@ -70,7 +70,7 @@ group('core: ciclo di vita voce', function () {
   file_put_contents(cfg()['attachments_dir'] . "/$b/f.txt", 'x');
   $db->exec("INSERT INTO attachments(entry_id, kind, path) VALUES($b, 'document', '$b/f.txt')");
   $r = entry_delete($db, $b);
-  eq($r['files'], 1, 'eliminazione: file allegato rimosso');
-  check(!is_dir(cfg()['attachments_dir'] . "/$b"), 'eliminazione: cartella allegati rimossa');
+  eq($r['files'], 1, 'eliminazione: allegato contato');
+  check(is_file(cfg()['attachments_dir'] . "/$b/f.txt"), 'eliminazione: il file resta finche\' la voce e\' nel cestino');
   eq($db->querySingle("SELECT raw_json FROM ingest_log WHERE entry_id=$b"), null, 'eliminazione: testo grezzo purgato dal log');
 });

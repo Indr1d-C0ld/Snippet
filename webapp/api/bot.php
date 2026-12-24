@@ -14,7 +14,8 @@ declare(strict_types=1);
  *      update, set, delete, note_add, note_del, tag_add, tag_del, sw_add,
  *      rebuild, whoami; dal 08/10/2026 anche persons, person, person_add,
  *      person_ignore, themes, theme, semantic, similar, hints, append, by_tg,
- *      transcript, links_fetch, memories, digest, idle, settings_get/set.
+ *      transcript, links_fetch, memories, digest, idle, settings_get/set;
+ *      dal 24/12/2026 trash, trash_restore.
  */
 
 require __DIR__ . '/_guard.php';
@@ -396,8 +397,20 @@ try {
 
   case 'delete': {
     $id = b_resolve($db, $in['ref'] ?? '');
-    $res = entry_delete($db, $id);     // rimuove anche i file degli allegati
-    api_json(['ok' => true, 'deleted' => $res['label'], 'files' => $res['files']]);
+    $res = entry_delete($db, $id, $user);
+    api_json(['ok' => true, 'deleted' => $res['label'], 'files' => $res['files'],
+              'trash_id' => $res['trash_id'], 'days' => $res['days']]);
+  }
+
+  case 'trash': {
+    $items = array_map(static fn($x) => ['id' => (int)$x['id'], 'slug' => (string)$x['slug'], 'label' => (string)$x['label'],
+      'deleted' => fmt_dt((string)$x['deleted_at'])], trash_list($db));
+    api_json(['ok' => true, 'days' => trash_days(), 'total' => count($items), 'items' => array_slice($items, 0, 20)]);
+  }
+
+  case 'trash_restore': {
+    $res = trash_restore($db, (int)($in['id'] ?? 0));
+    api_json(['ok' => true] + b_entry_full($db, $res['id']));
   }
 
   case 'note_add': {
@@ -425,7 +438,7 @@ try {
     $name = nlp_tag_normalize((string)($in['name'] ?? ''));
     if ($name === '') api_json(['ok' => false, 'error' => 'nome tag non valido'], 400);
     $raw = (string)$db->querySingle('SELECT raw FROM entries WHERE id=' . $id);
-    entry_update($db, $id, nlp_merge_tags_into_raw($raw, [$name]), $user);
+    entry_update($db, $id, nlp_merge_tags_into_raw($raw, [$name]), $user, ['reason' => 'tag']);
     api_json(['ok' => true] + b_entry_full($db, $id));
   }
 
@@ -434,7 +447,7 @@ try {
     $name = nlp_tag_normalize((string)($in['name'] ?? ''));
     if ($name === '') api_json(['ok' => false, 'error' => 'nome tag non valido'], 400);
     $raw = (string)$db->querySingle('SELECT raw FROM entries WHERE id=' . $id);
-    entry_update($db, $id, nlp_strip_tag_from_raw($raw, $name), $user);
+    entry_update($db, $id, nlp_strip_tag_from_raw($raw, $name), $user, ['reason' => 'tag']);
     // rimuove anche un'eventuale associazione non derivata dal testo
     $db->exec("DELETE FROM entry_tags WHERE entry_id=$id AND tag_id=
                (SELECT id FROM tags WHERE name='" . SQLite3::escapeString($name) . "')");
@@ -589,9 +602,7 @@ try {
       $db->exec("UPDATE attachments SET transcript_status = 'error' WHERE id = " . $aid);
       api_json(['ok' => true, 'marked' => 'error']);
     }
-    $db->exec('BEGIN');
     $res = attachment_transcript($db, $aid, (string)($in['text'] ?? ''), $user);
-    $db->exec('COMMIT');
     api_json(['ok' => true, 'hints' => array_intersect_key($res, ['candidates' => 1, 'suggest' => 1])] + b_entry_full($db, (int)$res['id']));
   }
 

@@ -64,7 +64,7 @@ fetch() {  # fetch <url> <dest>
 }
 if [ -n "${MODELS_FROM:-}" ]; then
   cp -n "$MODELS_FROM/e5-small/"* "$OPT/models/e5-small/" 2>/dev/null || true
-  [ -f "$MODELS_FROM/$WHISPER_MODEL" ] && cp -n "$MODELS_FROM/$WHISPER_MODEL" "$OPT/models/" || true
+  if [ -f "$MODELS_FROM/$WHISPER_MODEL" ]; then cp -n "$MODELS_FROM/$WHISPER_MODEL" "$OPT/models/" || true; fi
 fi
 fetch https://huggingface.co/Xenova/multilingual-e5-small/resolve/main/onnx/model_quantized.onnx "$OPT/models/e5-small/model_quantized.onnx"
 fetch https://huggingface.co/Xenova/multilingual-e5-small/resolve/main/tokenizer.json "$OPT/models/e5-small/tokenizer.json"
@@ -89,7 +89,7 @@ install -m 0644 "$SRC/deploy/snippet-ml.service.sample" /etc/systemd/system/snip
 systemctl daemon-reload
 systemctl enable snippet-ml.service >/dev/null
 systemctl restart snippet-ml.service
-for i in $(seq 1 30); do
+for _ in $(seq 1 30); do
   curl -s -m 2 -H "Authorization: Bearer $(grep ^ML_TOKEN= "$OPT/.env" | cut -d= -f2)" \
        http://127.0.0.1:8765/health 2>/dev/null | grep -q '"ok": true' && break
   sleep 1

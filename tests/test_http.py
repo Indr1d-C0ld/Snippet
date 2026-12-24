@@ -1,0 +1,352 @@
+#!/usr/bin/env python3
+"""
+Prove via HTTP su un'istanza temporanea (php -S, database nuovo in una
+cartella temporanea): moduli, sessioni scadute, allegati, API locali.
+
+  python3 tests/test_http.py            PHP=/percorso/php per usarne un altro
+"""
+import contextlib
+import html
+import http.client
+import http.cookiejar
+import json
+import os
+import re
+import shutil
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PHP = os.environ.get("PHP", "php")
+TMP = Path(tempfile.mkdtemp(prefix="snippet-http-"))
+TOKEN = "gettone-di-prova"
+PASSWORD = "password-di-prova"
+with socket.socket() as s:
+    s.bind(("127.0.0.1", 0))
+    PORT = s.getsockname()[1]
+BASE = f"http://127.0.0.1:{PORT}/"
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a):
+        return None
+
+
+class Browser:
+    def __init__(self, jar=None):
+        self.jar = jar if jar is not None else http.cookiejar.CookieJar()
+        self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar), NoRedirect())
+
+    def __call__(self, path, data=None, headers=None, method=None):
+        if isinstance(data, dict):
+            data = urllib.parse.urlencode(data).encode()
+        req = urllib.request.Request(BASE + path, data=data, headers=headers or {}, method=method)
+        try:
+            r = self.op.open(req, timeout=30)
+        except urllib.error.HTTPError as e:
+            r = e
+        body = r.read()
+        self.headers, self.raw = r.headers, body
+        text = body.decode("utf-8", "replace")
+        if re.search(r"<b>(Warning|Notice|Deprecated|Fatal error|Parse error)</b>|^PHP (Warning|Fatal)", text, re.M):
+            raise AssertionError(f"errore PHP in {path}: {text[:600]}")
+        return r.status, text
+
+    def csrf(self, page="compose.php"):
+        return re.search(r'name="csrf" value="(\w+)"', self(page)[1]).group(1)
+
+    def login(self, remember=False):
+        t = self.csrf("login.php")
+        d = {"csrf": t, "username": "admin", "password": PASSWORD, "password2": PASSWORD}
+        if remember:
+            d["remember"] = "1"
+        st, body = self("login.php", d)
+        assert st == 302, body
+        return self
+
+    def drop(self, name):
+        for c in list(self.jar):
+            if c.name == name:
+                self.jar.clear(c.domain, c.path, c.name)
+
+    def save(self, text, **kw):
+        return json.loads(self("compose.php", {"csrf": self.csrf(), "ajax": "1", "body": text, **kw})[1])
+
+
+def db(sql, *args):
+    with contextlib.closing(sqlite3.connect(TMP / "t.db", timeout=20, isolation_level=None)) as c:
+        return c.execute(sql, args).fetchall()
+
+
+def ingest(payload, files=None):
+    hdr = {"Authorization": "Bearer " + TOKEN}
+    if files is None:
+        data = json.dumps(payload).encode()
+        hdr["Content-Type"] = "application/json"
+    else:
+        b = "confine1234"
+        data = f'--{b}\r\nContent-Disposition: form-data; name="payload"\r\n\r\n{json.dumps(payload)}\r\n'.encode()
+        for i, (name, content) in enumerate(files):
+            data += (f'--{b}\r\nContent-Disposition: form-data; name="file{i}"; filename="{name}"\r\n'
+                     "Content-Type: application/octet-stream\r\n\r\n").encode() + content + b"\r\n"
+        data += f"--{b}--\r\n".encode()
+        hdr["Content-Type"] = "multipart/form-data; boundary=" + b
+    st, body = Browser()("api/ingest.php", data, hdr)
+    return st, json.loads(body)
+
+
+def bot(cmd, **kw):
+    return json.loads(Browser()("api/bot.php", json.dumps({"cmd": cmd, "from_id": 7, **kw}).encode(),
+                                {"Authorization": "Bearer " + TOKEN, "Content-Type": "application/json"})[1])
+
+
+def setUpModule():
+    global SERVER, WEB
+    (TMP / "att").mkdir()
+    (TMP / "log").mkdir()
+    (TMP / "sess").mkdir()
+    (TMP / "config.php").write_text(f"""<?php return ['db_path' => '{TMP}/t.db', 'attachments_dir' => '{TMP}/att',
+      'log_dir' => '{TMP}/log', 'ingest_token' => '{TOKEN}', 'ingest_allow_ip' => ['127.0.0.1'],
+      'ingest_bootstrap_from' => [7], 'timezone' => 'Europe/Rome', 'site_name' => 'prova', 'ml_url' => '',
+      'link_fetch' => false, 'session_name' => 'SNIPPETSESS', 'session_cookie_path' => '/'];""")
+    SERVER = subprocess.Popen(
+        [PHP, "-d", "display_errors=1", "-d", f"session.save_path={TMP}/sess", "-S", f"127.0.0.1:{PORT}", "-t", str(ROOT / "webapp")],
+        env={**os.environ, "SNIPPET_CONFIG": str(TMP / "config.php"), "PHP_CLI_SERVER_WORKERS": "4"},
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    for _ in range(100):
+        try:
+            socket.create_connection(("127.0.0.1", PORT), 0.2).close()
+            break
+        except OSError:
+            time.sleep(0.1)
+    WEB = Browser().login()
+
+
+def tearDownModule():
+    import signal
+    os.killpg(SERVER.pid, signal.SIGTERM)
+    SERVER.wait(10)
+    shutil.rmtree(TMP)
+
+
+class Scrittura(unittest.TestCase):
+    def test_salva_una_volta_sola(self):
+        a = WEB.save("Pensiero in galleria", client_id="a" * 32)
+        b = WEB.save("Pensiero in galleria", client_id="a" * 32)
+        self.assertTrue(a["ok"] and b["ok"])
+        self.assertEqual(a["url"], b["url"])
+
+    def test_data_di_una_bozza_offline(self):
+        j = WEB.save("Scritta ieri offline", written_at=str(int((time.time() - 86400) * 1000)))
+        slug = j["url"].split("e=")[1]
+        self.assertEqual(db("SELECT date(created_at) = date('now', '-1 day') FROM entries WHERE slug = ?", slug), [(1,)])
+        j = WEB.save("Orologio sballato", written_at=str(int((time.time() + 9e6) * 1000)))
+        slug = j["url"].split("e=")[1]
+        self.assertEqual(db("SELECT date(created_at) >= date('now', '-1 day') AND created_at <= datetime('now') FROM entries WHERE slug = ?", slug), [(1,)])
+
+    def test_token_scaduto(self):
+        st, body = WEB("compose.php", {"csrf": "vecchio", "ajax": "1", "body": "testo"})
+        j = json.loads(body)
+        self.assertEqual((st, j["ok"], j["csrf"]), (403, False, WEB.csrf()))
+        st, body = WEB("compose.php", {"csrf": "vecchio", "body": "testo <lungo> da non perdere", "title": "il titolo"})
+        self.assertEqual(st, 403)
+        self.assertIn("testo &lt;lungo&gt; da non perdere</textarea>", body)
+        self.assertIn('value="il titolo"', body)
+
+    def test_accesso_scaduto(self):
+        out = Browser()
+        st, body = out("compose.php", {"csrf": "x", "body": "testo <lungo>", "title": "titolo"})
+        self.assertEqual(st, 401)
+        self.assertIn("titolo\n\ntesto &lt;lungo&gt;</textarea>", body)
+        st, body = out("compose.php", {"csrf": "x", "ajax": "1", "body": "testo"})
+        self.assertEqual((st, json.loads(body)["login"]), (401, True))
+        self.assertEqual(out("compose.php")[0], 302)
+
+    def test_stato_della_sessione(self):
+        self.assertEqual(json.loads(WEB("session.php")[1]), {"ok": True, "csrf": WEB.csrf()})
+        self.assertEqual(json.loads(Browser()("session.php")[1]), {"ok": False, "login": True})
+
+    def test_titolo_troppo_lungo(self):
+        self.assertIn("Titolo troppo lungo", WEB.save("testo", title="x" * 201)["error"])
+
+
+class Modifica(unittest.TestCase):
+    def setUp(self):
+        self.slug = WEB.save("Versione uno")["url"].split("e=")[1]
+        self.page = "edit.php?e=" + self.slug
+
+    def form(self):
+        b = WEB(self.page)[1]
+        return {k: re.search(rf'name="{k}" value="(\w+)"', b).group(1) for k in ("csrf", "base")}
+
+    def test_modificata_altrove(self):
+        f = self.form()
+        bot("update", ref=self.slug, raw="Versione dal bot")
+        st, body = WEB(self.page, {**f, "ajax": "1", "raw": "Versione dal web"})
+        j = json.loads(body)
+        self.assertEqual((st, j["current"]), (409, "Versione dal bot"))
+        st, body = WEB(self.page, {**f, "raw": "Versione dal web"})
+        self.assertEqual(st, 409)
+        self.assertIn("Versione dal web</textarea>", body)
+        j = json.loads(WEB(self.page, {**f, "base": j["base"], "ajax": "1", "raw": "Versione dal web"})[1])
+        self.assertTrue(j["ok"])
+        hist = WEB("history.php?e=" + self.slug)[1]
+        self.assertIn("dal bot", re.sub("<[^>]+>", "", hist))
+
+    def test_ritorni_a_capo_del_browser(self):
+        f = self.form()
+        WEB(self.page, {**f, "raw": "Riga uno\r\nriga due"})
+        self.assertEqual(db("SELECT raw FROM entries WHERE slug = ?", self.slug), [("Riga uno\nriga due",)])
+        n = db("SELECT COUNT(*) FROM entry_revisions")
+        WEB(self.page, {**self.form(), "raw": "Riga uno\r\nriga due"})
+        self.assertEqual(db("SELECT COUNT(*) FROM entry_revisions"), n)
+
+    def test_cronologia_e_ripristino(self):
+        WEB(self.page, {**self.form(), "raw": "Versione due"})
+        page = "history.php?e=" + self.slug
+        rid = re.search(r'value="restore">\s*<input type="hidden" name="id" value="(\d+)"', WEB(page)[1]).group(1)
+        self.assertEqual(WEB(page, {"csrf": "no", "action": "restore", "id": rid})[0], 302)
+        self.assertEqual(db("SELECT raw FROM entries WHERE slug = ?", self.slug), [("Versione due",)])
+        WEB(page, {"csrf": WEB.csrf(), "action": "restore", "id": rid})
+        self.assertEqual(db("SELECT raw FROM entries WHERE slug = ?", self.slug), [("Versione uno",)])
+        self.assertEqual(Browser()(page)[0], 302, "serve l'accesso")
+
+    def test_cestino(self):
+        eid = db("SELECT id FROM entries WHERE slug = ?", self.slug)[0][0]
+        WEB("entry.php?e=" + self.slug, {"csrf": WEB.csrf(), "action": "delete"})
+        self.assertEqual(db("SELECT COUNT(*) FROM entries WHERE id = ?", eid), [(0,)])
+        self.assertEqual(WEB("entry.php?e=" + self.slug)[0], 404)
+        self.assertIn("Versione uno", WEB("trash.php")[1])
+        tid = db("SELECT id FROM trash WHERE entry_id = ?", eid)[0][0]
+        self.assertIn(tid, [x["id"] for x in bot("trash")["items"]])
+        st, _ = WEB("trash.php", {"csrf": WEB.csrf(), "action": "restore", "id": tid})
+        self.assertEqual((st, WEB("entry.php?e=" + self.slug)[0]), (302, 200))
+        t = bot("delete", ref=self.slug)
+        self.assertEqual(bot("trash_restore", id=t["trash_id"])["entry"]["slug"], self.slug)
+        t = bot("delete", ref=self.slug)
+        WEB("trash.php", {"csrf": WEB.csrf(), "action": "purge", "id": t["trash_id"]})
+        self.assertFalse(bot("trash_restore", id=t["trash_id"])["ok"])
+
+
+class Ricordami(unittest.TestCase):
+    def test_due_richieste_insieme(self):
+        w = Browser().login(remember=True)
+        old = next(c.value for c in w.jar if c.name == "SNIPPETREM")
+        res = []
+
+        def go():
+            # come un telefono che riapre piu' schede: stesso cookie, nessuna sessione
+            c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=30)
+            c.request("GET", "/session.php", headers={"Cookie": "SNIPPETREM=" + old})
+            res.append(json.loads(c.getresponse().read())["ok"])
+        th = [threading.Thread(target=go) for _ in range(6)]
+        [t.start() for t in th]
+        [t.join() for t in th]
+        self.assertEqual(res, [True] * 6)
+
+        # lo stesso cookie vecchio, fuori dalla finestra di tolleranza, e' un furto
+        db("UPDATE auth_tokens SET rotated_at = datetime('now', '-1 hour')")
+        go()
+        self.assertFalse(res[-1])
+        self.assertEqual(db("SELECT COUNT(*) FROM auth_tokens WHERE selector = ?", old.split(":")[0]), [(0,)])
+
+
+class Ingest(unittest.TestCase):
+    mid = 5000
+
+    def payload(self, text="", files=()):
+        Ingest.mid += 1
+        return {"text": text, "from_id": 7, "chat_id": 7, "message_id": Ingest.mid, "date": 1760000000,
+                "attachments": [{"kind": "document", "orig_name": n} for n in files]}
+
+    def test_allegato_e_voce_insieme(self):
+        p = self.payload("con foto", ["a.txt"])
+        n = db("SELECT COUNT(*) FROM entries")
+        os.chmod(TMP / "att", 0o500)
+        try:
+            if os.access(TMP / "att", os.W_OK):
+                self.skipTest("root ignora i permessi")
+            # errore di scrittura: niente voce senza il suo allegato
+            st, j = self.raw_ingest(p, [("a.txt", b"ciao")])
+            self.assertEqual((st, db("SELECT COUNT(*) FROM entries")), (500, n))
+        finally:
+            os.chmod(TMP / "att", 0o700)
+        st, j = ingest(p, [("a.txt", b"ciao")])
+        self.assertEqual((st, j["ok"], len(j["attachments"])), (200, True, 1))
+        st, again = ingest(p, [("a.txt", b"ciao")])
+        self.assertTrue(again["duplicate"])
+        bot("delete", ref=j["slug"])
+        self.assertEqual(db("SELECT COUNT(*) FROM ingest_log WHERE tg_message_id = ? AND raw_json IS NOT NULL", p["message_id"]),
+                         [(0,)], "eliminata la voce, il testo sparisce anche dal log dei tentativi")
+
+    def raw_ingest(self, p, files):
+        try:
+            return ingest(p, files)
+        except (AssertionError, ValueError):      # display_errors aggiunge l'avviso di PHP
+            return 500, None
+
+    def test_intervalli_di_un_allegato(self):
+        data = bytes(range(256)) * 40
+        _, j = ingest(self.payload("audio", ["a.bin"]), [("a.bin", data)])
+        url = f"attachment.php?id={j['attachments'][0]['id']}"
+        for rng, want, cr in [("bytes=0-1", data[:2], "0-1"), ("bytes=100-", data[100:], f"100-{len(data) - 1}"),
+                              ("bytes=-10", data[-10:], f"{len(data) - 10}-{len(data) - 1}"),
+                              ("bytes=5-999999", data[5:], f"5-{len(data) - 1}")]:
+            st, _ = WEB(url, headers={"Range": rng})
+            self.assertEqual((st, WEB.raw == want, WEB.headers["Content-Range"], WEB.headers["Content-Length"]),
+                             (206, True, f"bytes {cr}/{len(data)}", str(len(want))), rng)
+        for rng in ("bytes=999999-", "bytes=9-3", "bytes=-0"):
+            self.assertEqual(WEB(url, headers={"Range": rng})[0], 416, rng)
+        for hdr in ({}, {"Range": "bytes=0-1,4-5"}, {"Range": "righe=1-2"}, {"Range": "bytes=0-1", "If-Range": '"altro"'}):
+            self.assertEqual((WEB(url, headers=hdr)[0], WEB.raw == data), (200, True), hdr)
+        self.assertEqual((WEB(url, method="HEAD")[0], WEB.headers["Content-Length"], WEB.raw), (200, str(len(data)), b""))
+        self.assertEqual(Browser()(url)[0], 302)
+
+
+class Pagine(unittest.TestCase):
+    def test_tutte_si_aprono(self):
+        for p in ("compose", "diary", "search", "tags", "people", "themes", "map", "map_data", "stats", "export", "profile", "trash", "manifest"):
+            with self.subTest(p):
+                self.assertEqual(WEB(p + ".php")[0], 200)
+
+    def test_tag_di_piu_parole(self):
+        slug = WEB.save("Il treno corre", tags="alta velocità")["url"].split("e=")[1]
+        for q in ('tag:"alta velocità"', "tag:alta_velocità"):
+            self.assertIn(slug, WEB("search.php?" + urllib.parse.urlencode({"q": q}))[1], q)
+        entry = WEB("entry.php?e=" + slug)[1]
+        links = set(re.findall(r'href="((?:tags|diary)\.php\?[^"]*velocit[^"]*)"', entry))
+        self.assertTrue(links)
+        for u in links:
+            self.assertIn(slug, WEB(html.unescape(u))[1], u)
+
+    def test_filtri_della_mappa(self):
+        a = WEB.save("Prima tappa del viaggio in Norvegia, fiordi e pioggia #norvegia")["url"].split("e=")[1]
+        WEB.save(f"Seconda tappa del viaggio in Norvegia, ancora fiordi e pioggia #norvegia [[{a}]]")
+        def kinds(query):
+            js = re.search(r'SNIPPET_MAP_DATA_URL = (".*?");', WEB("map.php?" + query)[1]).group(1)
+            return {e["kind"] for e in json.loads(WEB(json.loads(js))[1])["edges"]}
+        self.assertEqual(kinds("limit=200&kinds[]=manual"), {"manual"})
+        self.assertGreater(len(kinds("limit=200&kinds[]=manual&kinds[]=tag&kinds[]=keyword")), 1)
+
+    def test_indirizzo_della_mappa(self):
+        b = WEB("map.php?" + urllib.parse.urlencode({"tag": "a</script><b>'\"&c", "q": "x&y"}))[1]
+        js = re.search(r"SNIPPET_MAP_DATA_URL = (\".*?\");", b).group(1)
+        self.assertNotIn("&amp;", js)
+        self.assertNotIn("</script", js)
+        self.assertTrue(json.loads(js).startswith("map_data.php"))
+
+
+if __name__ == "__main__":
+    if not shutil.which(PHP):
+        sys.exit("php non trovato: imposta PHP=")
+    unittest.main(verbosity=1)

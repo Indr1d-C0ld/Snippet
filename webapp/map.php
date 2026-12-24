@@ -42,7 +42,7 @@ $minscore = isset($_GET['minscore']) && is_numeric($_GET['minscore']) ? min(1, m
 $archived = (int)($_GET['archived'] ?? 0) === 1;
 $sel_kinds = kinds_from_get($_GET['kinds'] ?? null, $ALL_KINDS, $DEF_KINDS);
 $themes = [];
-$tr = db_ro()->query('SELECT id, label, size FROM clusters ORDER BY id');
+$tr = db_ro()->query('SELECT id, label, size FROM clusters ORDER BY size DESC, id');
 while ($tr && ($x = $tr->fetchArray(SQLITE3_ASSOC))) $themes[] = $x;
 $THEME_COL = ['#2f6feb', '#3fa66a', '#d08a2e', '#d0507a', '#9a6dd7', '#1c9fb0', '#b0861c', '#6a7fd6', '#c2603a', '#4f9d4f'];
 
@@ -141,5 +141,6 @@ $data_qs = http_build_query(array_filter([
   </div>
 </div>
 
-<script>window.SNIPPET_MAP_DATA_URL = 'map_data.php<?= $data_qs !== '' ? '?' . h($data_qs) : '' ?>';</script>
+<script>window.SNIPPET_MAP_DATA_URL = <?= json_encode('map_data.php' . ($data_qs !== '' ? '?' . $data_qs : ''),
+  JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) ?>;</script>
 <script src="assets/map.js"></script>

@@ -85,18 +85,18 @@ function entry_embed_text(?string $title, string $body): string {
 }
 
 /**
- * Calcola (o lascia com'e', se il testo non e' cambiato) il vettore di una
- * voce. Ritorna true se il vettore e' presente e aggiornato.
+ * Calcola il vettore di una voce senza scriverlo: [vettore, hash], oppure
+ * null se il servizio non risponde o il vettore salvato ($id) e' gia' quello
+ * giusto. Va chiamata PRIMA di aprire la transazione: il servizio ML puo'
+ * metterci secondi e nel frattempo il database resterebbe bloccato.
  */
-function entry_embed(SQLite3 $db, int $id, ?string $title, string $body): bool {
+function entry_embed_prepare(?SQLite3 $db, ?string $title, string $body, int $id = 0): ?array {
+  if (!ml_enabled()) return null;
   $txt = entry_embed_text($title, $body);
   $hash = hash('sha256', ml_model() . "\n" . $txt);
-  $cur = $db->querySingle('SELECT text_hash FROM entry_vectors WHERE entry_id = ' . $id);
-  if ($cur === $hash) return true;
+  if ($db !== null && $db->querySingle('SELECT text_hash FROM entry_vectors WHERE entry_id = ' . $id) === $hash) return null;
   $v = ml_embed([$txt], 'passage');
-  if ($v === null) return false;
-  entry_vector_store($db, $id, $v[0], $hash);
-  return true;
+  return $v === null ? null : [$v[0], $hash];
 }
 
 function entry_vector_store(SQLite3 $db, int $id, array $vec, string $hash): void {

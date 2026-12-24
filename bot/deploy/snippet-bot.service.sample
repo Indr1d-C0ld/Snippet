@@ -12,6 +12,10 @@ WorkingDirectory=/opt/snippet-bot
 ExecStart=/opt/snippet-bot/venv/bin/python /opt/snippet-bot/snippet_bot.py
 Restart=always
 RestartSec=10
+# /var/lib/snippet-bot: messaggi in attesa di essere salvati quando la webapp o
+# la rete non rispondono. E' l'unica cartella in cui il bot scrive.
+StateDirectory=snippet-bot
+StateDirectoryMode=0700
 # Parla solo con api.telegram.org e con la webapp su loopback.
 NoNewPrivileges=true
 PrivateTmp=true

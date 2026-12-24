@@ -77,6 +77,7 @@ function db_migrate(SQLite3 $db): int {
   $target = $all ? max(array_keys($all)) : 1;
   if ($cur >= $target) return $cur;
 
+  db_migration_snapshot($db, $cur, $target);
   ksort($all);
   foreach ($all as $v => $step) {
     if ($v <= $cur) continue;
@@ -93,6 +94,56 @@ function db_migrate(SQLite3 $db): int {
     }
   }
   return (int)$db->querySingle('PRAGMA user_version');
+}
+
+/**
+ * Copia di sicurezza del database accanto all'originale, prima di applicare
+ * migrazioni a un diario che contiene gia' delle voci. Se non riesce, la
+ * migrazione non parte: meglio fermarsi che modificare dati senza una copia.
+ * Il file si puo' cancellare a mano quando tutto risulta a posto.
+ */
+function db_migration_snapshot(SQLite3 $db, int $from, int $to): void {
+  $path = (string)$db->querySingle("SELECT file FROM pragma_database_list WHERE name = 'main'");
+  if ($path === '') return;                                       // database in memoria
+  if ((int)$db->querySingle("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'entries'") === 0) return;
+  if ((int)$db->querySingle('SELECT COUNT(*) FROM entries') === 0) return;
+  $copy = preg_replace('/\.db$/', '', $path) . ".prima-di-v$to.db";
+  if (is_file($copy)) return;                                     // gia' fatta (o in corso) da un'altra richiesta
+  try {
+    $db->exec("VACUUM INTO '" . SQLite3::escapeString($copy) . "'");
+    @chmod($copy, 0600);
+  } catch (Throwable $e) {
+    if (is_file($copy)) return;                                   // creata nel frattempo da un'altra richiesta
+    throw new RuntimeException("copia di sicurezza prima della migrazione $from -> $to non riuscita: " . $e->getMessage(), 0, $e);
+  }
+}
+
+/**
+ * Esegue $fn in una transazione: o si scrive tutto o niente. Se una
+ * transazione e' gia' aperta usa un SAVEPOINT, quindi si puo' annidare.
+ * BEGIN IMMEDIATE prende subito il lock di scrittura: una transazione che
+ * parte in lettura e poi scrive fallirebbe con "database is locked" senza
+ * attendere il busyTimeout.
+ */
+function db_tx(SQLite3 $db, callable $fn): mixed {
+  static $n = 0;
+  $sp = null;
+  try {
+    $db->exec('BEGIN IMMEDIATE');
+  } catch (Throwable $e) {
+    if (!str_contains($e->getMessage(), 'within a transaction')) throw $e;
+    $sp = 'snippet_sp' . (++$n);
+    $db->exec("SAVEPOINT $sp");
+  }
+  try {
+    $res = $fn();
+    $db->exec($sp === null ? 'COMMIT' : "RELEASE $sp");
+    return $res;
+  } catch (Throwable $e) {
+    try { $db->exec($sp === null ? 'ROLLBACK' : "ROLLBACK TO $sp; RELEASE $sp"); }
+    catch (Throwable $ignored) { /* transazione gia' chiusa da SQLite */ }
+    throw $e;
+  }
 }
 
 /** Valore della tabella kv (impostazioni e stato persistente), o $def. */
@@ -232,6 +283,45 @@ function csrf_check(): bool {
   return $t !== '' && hash_equals((string)($_SESSION['csrf'] ?? ''), $t);
 }
 
+/** Avviso mostrato quando un modulo di scrittura arriva con un token scaduto. */
+const CSRF_RETRY_MSG = 'La pagina era aperta da troppo tempo e non ho salvato. '
+                     . 'Il testo e\' ancora qui sotto: premi di nuovo il pulsante per salvarlo.';
+
+/**
+ * Per le pagine in cui si scrive (compose, edit): come require_login(), ma se
+ * la sessione e' scaduta mentre si scriveva non butta via il testo inviato
+ * nei campi $fields. Con JavaScript ci pensa pwa.js, che ha gia' la bozza sul
+ * dispositivo; senza, il testo torna in una pagina da cui si puo' copiare.
+ */
+function require_login_keep(string ...$fields): void {
+  if (auth_user() !== null) return;
+  if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') require_login();
+  http_response_code(401);
+  if (($_POST['ajax'] ?? '') === '1') {
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => false, 'login' => true, 'error' => 'Sessione scaduta: accedi di nuovo.'], JSON_UNESCAPED_UNICODE);
+    exit;
+  }
+  $text = trim(implode("\n\n", array_filter(array_map(static fn($f) => (string)($_POST[$f] ?? ''), $fields))));
+  $next = (string)($_SERVER['REQUEST_URI'] ?? '');
+  ?>
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="assets/style.css">
+<title>Sessione scaduta</title>
+<header><b>Sessione scaduta</b><div class="meta">Il testo non e' ancora stato salvato</div></header>
+<div class="wrap"><div class="card">
+  <p>Copia il testo da qui, poi accedi di nuovo e incollalo.</p>
+  <textarea class="compose-body" readonly><?=h($text)?></textarea>
+  <div class="btns" style="margin-top:10px"><a class="btn" target="_blank" href="login.php?next=<?=h(urlencode($next))?>">Accedi in un'altra scheda</a></div>
+</div></div>
+</html>
+  <?php
+  exit;
+}
+
 /* =====================  Flash (PRG)  ===================== */
 
 function flash_set(string $type, string $msg): void {
@@ -336,11 +426,15 @@ function login_note_ok(SQLite3 $db, string $ip): void {
  * il cookie. A ogni uso il validator ruota (un cookie rubato e gia' usato
  * dal legittimo proprietario smette di valere); un selector valido con un
  * validator sbagliato e' un indizio di furto e invalida quel dispositivo.
+ * Eccezione: per REMEMBER_GRACE secondi dopo una rotazione vale ancora il
+ * validator precedente. Quando il telefono riapre due schede insieme, la
+ * seconda richiesta parte con il cookie vecchio: non e' un furto.
  * Durata: REMEMBER_DAYS dall'ultimo utilizzo. Revocabile da profile.php.
  */
 
 const REMEMBER_COOKIE = 'SNIPPETREM';
 const REMEMBER_DAYS = 30;
+const REMEMBER_GRACE = 120;   // secondi
 
 function remember_set_cookie(string $value, int $expires): void {
   if (headers_sent()) return;
@@ -384,30 +478,40 @@ function remember_login(): int {
   if (!preg_match('/^([a-f0-9]{18}):([a-f0-9]{64})$/', $c, $m)) return 0;
   try {
     $db = db_rw();
-    $st = $db->prepare('SELECT id, user_id, validator_hash, expires_at FROM auth_tokens WHERE selector = :s');
-    $st->bindValue(':s', $m[1], SQLITE3_TEXT);
-    $t = $st->execute()->fetchArray(SQLITE3_ASSOC);
-    if (!$t || strtotime($t['expires_at'] . ' UTC') < time()) {
-      if ($t) $db->exec('DELETE FROM auth_tokens WHERE id = ' . (int)$t['id']);
-      remember_set_cookie('', time() - 3600);
-      return 0;
-    }
-    if (!hash_equals((string)$t['validator_hash'], hash('sha256', $m[2]))) {
-      $db->exec('DELETE FROM auth_tokens WHERE id = ' . (int)$t['id']);   // possibile furto
-      remember_set_cookie('', time() - 3600);
-      return 0;
-    }
-    $val = bin2hex(random_bytes(32));
-    $exp = time() + REMEMBER_DAYS * 86400;
-    $st = $db->prepare("UPDATE auth_tokens SET validator_hash = :h, expires_at = :e,
-                        last_used_at = datetime('now'), ip = :i WHERE id = :id");
-    $st->bindValue(':h', hash('sha256', $val), SQLITE3_TEXT);
-    $st->bindValue(':e', gmdate('Y-m-d H:i:s', $exp), SQLITE3_TEXT);
-    $st->bindValue(':i', login_client_ip(), SQLITE3_TEXT);
-    $st->bindValue(':id', (int)$t['id'], SQLITE3_INTEGER);
-    $st->execute();
-    remember_set_cookie($m[1] . ':' . $val, $exp);
-    return (int)$t['user_id'];
+    // lettura e rotazione nello stesso lock: due richieste contemporanee non
+    // possono ruotare entrambe lo stesso validator
+    [$uid, $cookie, $exp] = db_tx($db, static function () use ($db, $m): array {
+      $gone = [0, '', time() - 3600];
+      $st = $db->prepare('SELECT id, user_id, validator_hash, prev_hash, rotated_at, expires_at
+                          FROM auth_tokens WHERE selector = :s');
+      $st->bindValue(':s', $m[1], SQLITE3_TEXT);
+      $t = $st->execute()->fetchArray(SQLITE3_ASSOC);
+      if (!$t) return $gone;
+      $hash = hash('sha256', $m[2]);
+      if (strtotime($t['expires_at'] . ' UTC') >= time()) {
+        if (hash_equals((string)$t['validator_hash'], $hash)) {
+          $val = bin2hex(random_bytes(32));
+          $exp = time() + REMEMBER_DAYS * 86400;
+          $st = $db->prepare("UPDATE auth_tokens SET prev_hash = validator_hash, rotated_at = datetime('now'),
+                                validator_hash = :h, expires_at = :e, last_used_at = datetime('now'), ip = :i
+                              WHERE id = :id");
+          $st->bindValue(':h', hash('sha256', $val), SQLITE3_TEXT);
+          $st->bindValue(':e', gmdate('Y-m-d H:i:s', $exp), SQLITE3_TEXT);
+          $st->bindValue(':i', login_client_ip(), SQLITE3_TEXT);
+          $st->bindValue(':id', (int)$t['id'], SQLITE3_INTEGER);
+          $st->execute();
+          return [(int)$t['user_id'], $m[1] . ':' . $val, $exp];
+        }
+        $age = $t['rotated_at'] !== null ? time() - strtotime($t['rotated_at'] . ' UTC') : PHP_INT_MAX;
+        if ($t['prev_hash'] !== null && $age <= REMEMBER_GRACE && hash_equals((string)$t['prev_hash'], $hash)) {
+          return [(int)$t['user_id'], null, 0];   // il cookie nuovo l'ha gia' mandato l'altra risposta
+        }
+      }
+      $db->exec('DELETE FROM auth_tokens WHERE id = ' . (int)$t['id']);   // scaduto, o possibile furto
+      return $gone;
+    });
+    if ($cookie !== null) remember_set_cookie($cookie, $exp);
+    return $uid;
   } catch (Throwable $e) {
     return 0;
   }

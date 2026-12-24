@@ -131,4 +131,49 @@ return [
       added_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
   ",
+
+  // 7 - niente si perde: versioni precedenti di ogni voce, cestino, chiave
+  //     anti-doppione degli invii web, tolleranza del \"Ricordami\" per due
+  //     schede riaperte insieme.
+  7 => "
+    CREATE TABLE IF NOT EXISTS entry_revisions (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      entry_id         INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+      raw              TEXT NOT NULL,        -- testo grezzo com'era
+      title            TEXT,
+      entry_created_at TEXT NOT NULL,        -- data della voce in quella versione
+      saved_at         TEXT NOT NULL,        -- quando quella versione era stata scritta
+      replaced_at      TEXT NOT NULL DEFAULT (datetime('now')),
+      editor           TEXT,                 -- chi l'ha sostituita
+      reason           TEXT                  -- modifica | tag | aggiunta | trascrizione | ...
+    );
+    CREATE INDEX IF NOT EXISTS idx_revisions_entry ON entry_revisions(entry_id, id DESC);
+
+    CREATE TABLE IF NOT EXISTS trash (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      entry_id   INTEGER NOT NULL UNIQUE,
+      slug       TEXT NOT NULL,
+      label      TEXT NOT NULL,
+      data       TEXT NOT NULL,              -- JSON: voce, note, allegati, fonti, versioni
+      files      INTEGER NOT NULL DEFAULT 0,
+      deleted_by TEXT,
+      deleted_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    ALTER TABLE entries ADD COLUMN client_id TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_entries_client ON entries(client_id) WHERE client_id IS NOT NULL;
+
+    ALTER TABLE auth_tokens ADD COLUMN prev_hash  TEXT;
+    ALTER TABLE auth_tokens ADD COLUMN rotated_at TEXT;
+  ",
+
+  // 8 - riparazione dei dati scritti dalle versioni precedenti: titoli che
+  //     alla prima modifica sarebbero spariti, pensieri diventati titolo per
+  //     colpa di un tag, tag \"alta_velocita'\" separati da \"alta velocita'\",
+  //     testi originali rimasti nel log dopo una modifica (ora versioni).
+  8 => static function (SQLite3 $db): void {
+    require_once __DIR__ . '/lib_nlp.php';
+    require_once __DIR__ . '/lib_repair.php';
+    repair_v8($db);
+  },
 ];

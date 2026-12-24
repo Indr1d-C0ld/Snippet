@@ -62,6 +62,27 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 - Bot vincolato agli ID ammessi, con gate PIN a finestra fissa.
 - API solo da loopback con bearer token; servizio ML senza accesso alla rete.
 
+**Non perdere niente**
+
+![Bozza salvata sul dispositivo, cronologia di una voce e cestino, da telefono](docs/img/niente-si-perde.png)
+
+- **Bozze**: ciò che scrivi nel web (voci, modifiche, note) viene salvato sul
+  dispositivo mentre digiti e ritrovato dopo un ricaricamento o un accesso
+  scaduto. Resta su quel dispositivo finché non lo salvi o lo scarti, anche
+  dopo l'uscita: su un computer non tuo, scartalo.
+- **Senza rete** la voce va in attesa e parte da sola, con la data in cui l'hai
+  scritta. Un invio ripetuto non crea doppioni.
+- **Cronologia** di ogni voce: versioni precedenti, differenze parola per
+  parola, ripristino. Il testo tolto resta lì finché non cancelli la versione.
+- Se una voce cambia altrove mentre la modifichi, snippet te lo dice e mostra
+  le due versioni prima di sovrascrivere.
+- **Cestino** per 30 giorni (`trash_days`), dal web e dal bot (`/cestino`), con
+  note, allegati e cronologia; lo stesso permalink torna a funzionare.
+- **Bot**: ogni messaggio viene scritto su disco prima dell'invio. Se la webapp
+  è ferma, il bot avvisa, riprova da solo (anche dopo un riavvio) e conferma.
+- **Copia di sicurezza** quotidiana di database e allegati, e una prima di ogni
+  aggiornamento dello schema.
+
 ## Componenti
 
 | Percorso | Ruolo |
@@ -71,23 +92,35 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 | `webapp/search.php` | ricerca con filtri e modalità parole/significato/mista, ricerche salvate |
 | `webapp/tags.php` · `people.php` · `themes.php` | tag (fusioni suggerite), persone (conferme, alias, cronologia), temi |
 | `webapp/map.php` · `stats.php` · `export.php` | mappa, statistiche, esportazione ZIP/libro/PDF |
+| `webapp/history.php` · `trash.php` | cronologia di una voce, cestino |
 | `webapp/lib.php` | configurazione, DB, **migrazioni**, sessione, "Ricordami", utenti |
 | `webapp/lib_nlp.php` | **unica** pipeline: direttive, termini, TF-IDF, tag, persone, correlazioni, temi, rendering |
 | `webapp/lib_stem.php` · `lib_ml.php` · `lib_links.php` · `lib_search.php` · `lib_export.php` | stemmer, client ML, anteprime link, motore di ricerca, esportazione |
-| `webapp/migrations.php` | migrazioni di schema numerate (`PRAGMA user_version`) |
+| `webapp/lib_history.php` | versioni, confronto fra testi, cestino |
+| `webapp/migrations.php` · `lib_repair.php` | migrazioni numerate (`PRAGMA user_version`) e riparazioni una tantum dei dati |
+| `webapp/assets/pwa.js` · `sw.js` · `session.php` | bozze, coda offline, rinnovo del token |
 | `webapp/api/ingest.php` · `api/bot.php` | endpoint locali (bearer token) per il bot |
 | `bot/snippet_bot.py` | bot Telegram: cattura, navigazione, modifica, trascrizione, notifiche |
 | `ml/snippet_ml.py` | servizio locale: `/embed` (e5-small ONNX) e `/transcribe` (whisper.cpp) |
-| `bin/snippet_maintenance.php` | manutenzione notturna: vocali in sospeso, anteprime, ricostruzione completa |
-| `tests/run.php` · `tests/bot_harness.py` | test automatici (DB temporaneo) e banco di prova del bot senza Telegram |
+| `bin/snippet_maintenance.php` | manutenzione notturna: cestino scaduto, vocali in sospeso, anteprime, ricostruzione completa |
+| `bin/snippet_backup.sh` | copia locale di database e allegati, verificata, con rotazione |
+| `tests/` · `.github/workflows/test.yml` | test automatici, eseguiti anche da GitHub a ogni push |
 | `schema.sql` | schema di base (versione 1); il resto arriva da `migrations.php` |
 | `deploy/` · `bot/deploy/` · `ml/deploy/` | `.htaccess`, unit e timer systemd, script di installazione |
 
 ## Installazione
 
+Con Apache su Debian o derivate, uno script fa tutto (e serve anche per
+aggiornare: prima copia dati e codice, non tocca `config.php` né `.htaccess`):
+
 ```bash
 git clone https://github.com/Indr1d-C0ld/Snippet.git snippet && cd snippet
+sudo bash deploy/install.sh            # APP_DIR=, DATA_DIR=, WEB_USER= per cambiare i percorsi
+```
 
+Oppure a mano:
+
+```bash
 # 1. Configurazione (una cartella sopra la document root, oppure dentro webapp/)
 cp config.sample.php config.php && $EDITOR config.php
 
@@ -120,21 +153,34 @@ gira comunque in background e a bassa priorità.
 
 ```bash
 cp bot/.env.example bot/.env && $EDITOR bot/.env   # BOT_TOKEN, ALLOWED_IDS, SNIPPET_PIN, ML_URL/ML_TOKEN
-sudo bash bot/deploy/install-bot.sh                # /opt/snippet-bot + servizio systemd
+sudo bash bot/deploy/install-bot.sh                # /opt/snippet-bot + servizio systemd; anche per aggiornare
 php bin/snippet_tg.php --allow <tg_user_id> <username_web>
 ```
 
-### Manutenzione
+I messaggi in attesa di consegna stanno in `/var/lib/snippet-bot/in-attesa`
+(`StateDirectory=` nell'unità systemd). Un file `.abbandonato` è un messaggio
+non consegnato per una settimana: il bot lo segnala e non lo cancella.
 
-```bash
-sudo cp deploy/snippet-maintenance.{service,timer}.sample /etc/systemd/system/   # togliere .sample
-sudo systemctl enable --now snippet-maintenance.timer
-```
+### Manutenzione e copie di sicurezza
+
+`deploy/install.sh` attiva due timer notturni: `snippet-backup` (03:30) e
+`snippet-maintenance` (04:30). A mano: `deploy/snippet-*.{service,timer}.sample`
+in `/etc/systemd/system/`, senza `.sample`.
+
+Le copie stanno in `backup/` accanto al database (`BACKUP_DIR`, `KEEP=14`). Per
+ripristinarne una: fermare bot e webserver, rimettere `snippet.db` e
+`attachments/` al loro posto, togliere `snippet.db-wal` e `snippet.db-shm`.
+Sono sullo stesso disco: per proteggersi da un guasto vanno copiate anche
+altrove. Una voce eliminata per sempre resta nelle copie finché non ruotano, e
+nella copia `snippet.prima-di-v*.db` fatta prima di un aggiornamento, che si
+può cancellare quando tutto è a posto.
 
 ### Test
 
 ```bash
-php tests/run.php            # DB temporaneo, nessun dato reale toccato
+php tests/run.php                  # logica: DB temporaneo, nessun dato reale toccato
+python3 tests/test_http.py         # pagine e API su un'istanza temporanea (php -S)
+python3 tests/test_bot_offline.py  # il bot quando rete, webapp o Telegram non rispondono
 BOT_API_URL=... INGEST_URL=... INGEST_TOKEN=... python3 tests/bot_harness.py   # contro un'istanza di prova
 ```
 
@@ -145,6 +191,7 @@ BOT_API_URL=... INGEST_URL=... INGEST_TOKEN=... python3 tests/bot_harness.py   #
 | `db_path` · `attachments_dir` · `log_dir` | percorsi dei dati, fuori dalla document root |
 | `ingest_token` · `ingest_allow_ip` · `ingest_bootstrap_from` | accesso del bot alle API locali |
 | `session_name` · `session_cookie_path` | isolamento della sessione dalle altre app del dominio |
+| `trash_days` | giorni di permanenza nel cestino (30) |
 | `keywords_per_entry` · `autotags_new_per_entry` | keyword per voce; tag automatici *nuovi* per voce |
 | `link_min_score` · `correlate_max_links` | affinità minima (0–1) e numero massimo di correlazioni automatiche |
 | `ml_url` · `ml_token` · `ml_embed_model` | servizio ML locale (vuoto = disattivato) |

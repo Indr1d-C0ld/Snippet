@@ -34,6 +34,11 @@ return [
     // esplicita via `php bin/snippet_tg.php --allow <id> <username>`.
     'ingest_bootstrap_from' => [],
 
+    // --- Cestino ------------------------------------------------------------
+    // Giorni in cui una voce eliminata si puo' ripristinare; poi sparisce per
+    // sempre insieme ai suoi allegati.
+    'trash_days'       => 30,
+
     // --- Analisi del testo e correlazioni (rivisto il 08/10/2026) ---------
     // Keyword = termini (radici italiane) pesati TF-IDF sull'intero diario.
     'keywords_per_entry'     => 8,

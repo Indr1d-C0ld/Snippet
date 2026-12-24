@@ -181,6 +181,8 @@ blockquote, .quote {
 @media (max-width: 640px) {
   body { padding: 12px 8px; }
   .row { flex-direction: column; align-items: stretch; }
+  /* in colonna la base di .grow (280px) diventerebbe un'altezza */
+  .row > .grow { flex: 0 0 auto; }
   .btn, button { width: 100%; text-align: center; }
 }
 
@@ -206,6 +208,28 @@ blockquote, .quote {
   overflow-wrap: anywhere;
 }
 .entry-body a { text-decoration: underline; }
+
+/* Bozze, coda offline e avvisi (assets/pwa.js) */
+[hidden] { display: none !important; }
+.draft-item { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 10px; overflow-wrap: anywhere; }
+.draft-item .btns { margin-top: 8px; }
+#queueBox > .btn { margin-top: 12px; }
+#pwa-toast {
+  position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 9999;
+  width: max-content; max-width: 92%; padding: 10px 14px;
+  background: var(--surface); color: var(--fg); border: 1px solid var(--border);
+  border-radius: var(--radius); font-size: 0.88rem; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+}
+
+/* Differenze fra due versioni (history.php) */
+del, ins { text-decoration: none; border-radius: 3px; padding: 0 2px; }
+del { background: #ffd9d6; color: #7a1a12; text-decoration: line-through; }
+ins { background: #d3f3d8; color: #14532d; }
+.diff { overflow-wrap: anywhere; }
+@media (prefers-color-scheme: dark) {
+  del { background: #4d211e; color: #ffc9c4; }
+  ins { background: #17402a; color: #b9f0c8; }
+}
 
 /* Nelle liste .row di badge non vogliamo i trattini di <li>. */
 .row li::before { content: none; }

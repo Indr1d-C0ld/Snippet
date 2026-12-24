@@ -67,6 +67,11 @@ function ingest_status(SQLite3 $db, int $id, string $s, ?int $eid = null): void 
   $st->bindValue(':i', $id, SQLITE3_INTEGER);
   $st->execute();
 }
+/** Collega alla voce i tentativi falliti dello stesso messaggio: il loro testo sparira' con lei. */
+function ingest_adopt(SQLite3 $db, int $eid, ?int $chat, ?int $msg): void {
+  if ($chat === null || $msg === null) return;
+  $db->exec("UPDATE ingest_log SET entry_id = $eid WHERE entry_id IS NULL AND chat_id = $chat AND tg_message_id = $msg");
+}
 
 /* ---- whitelist mittente (helper condiviso in _guard.php) ---- */
 $username = api_sender($db, $from_id);
@@ -128,7 +133,11 @@ function ingest_store_attachments(SQLite3 $db, int $eid, array $meta, int $max_b
     if (!is_dir($dir)) @mkdir($dir, 0775, true);
     $fname = bin2hex(random_bytes(8)) . '.' . $ext;
     $dest  = $dir . '/' . $fname;
-    if (!move_uploaded_file($f['tmp_name'], $dest)) { $i++; continue; }
+    if (!move_uploaded_file($f['tmp_name'], $dest)) {
+      // disco pieno o permessi: meglio nessuna voce (il bot riprova) che una senza allegato
+      throw new RuntimeException('allegato non salvato su disco');
+    }
+    $GLOBALS['ingest_moved'][] = $dest;
 
     $st = $db->prepare(
       'INSERT INTO attachments(entry_id, kind, path, mime, bytes, orig_name, tg_file_id)
@@ -155,7 +164,7 @@ function ingest_store_attachments(SQLite3 $db, int $eid, array $meta, int $max_b
 }
 
 try {
-  $db->exec('BEGIN');
+  $atts = [];
   $res = entry_save($db, [
     'raw'           => $text,
     'author'        => $username,
@@ -164,13 +173,14 @@ try {
     'tg_chat_id'    => $chat_id,
     'tg_message_id' => $msg_id,
     'tg_from_id'    => $from_id,
-  ]);
-  $atts = $has_files
-    ? ingest_store_attachments($db, $res['id'], $atts_meta, (int)($C['attach_max_bytes'] ?? 20 * 1024 * 1024))
-    : [];
-  $db->exec('COMMIT');
+  ], static function (int $eid) use ($db, $C, $atts_meta, $has_files, &$atts): void {
+    // nella stessa transazione della voce: o entrambi o nessuno dei due
+    if (!$has_files) return;
+    $atts = ingest_store_attachments($db, $eid, $atts_meta, (int)($C['attach_max_bytes'] ?? 20 * 1024 * 1024));
+  });
 
   ingest_status($db, $log_id, 'ok', $res['id']);
+  ingest_adopt($db, $res['id'], $chat_id, $msg_id);
   api_json([
     'ok'   => true,
     'id'   => $res['id'],
@@ -182,7 +192,7 @@ try {
     'suggest'    => $res['suggest'] ?? [],
   ]);
 } catch (Throwable $e) {
-  $db->exec('ROLLBACK');
+  foreach ($GLOBALS['ingest_moved'] ?? [] as $f) { @unlink($f); @rmdir(dirname($f)); }
   ingest_status($db, $log_id, 'error: ' . $e->getMessage());
   api_json(['ok' => false, 'error' => $e->getMessage()], 500);
 }

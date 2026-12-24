@@ -28,17 +28,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       $existed = $target > 0;
       if (!$existed) $target = nlp_tag_id($db, $new, $kind === 'auto' ? 'auto' : 'manual');
       if ($target !== $id) {
-        $db->exec('BEGIN');
-        $n = tag_merge($db, $id, $target, current_user());
-        $db->exec('COMMIT');
+        $n = db_tx($db, static fn() => tag_merge($db, $id, $target, current_user()));
         flash_set('ok', ($existed ? 'Tag unito in «' : 'Tag rinominato in «') . $new . "» ($n voci).");
       }
     } elseif ($action === 'merge') {
       $from = (int)($_POST['from'] ?? 0);
       $into = (int)($_POST['into'] ?? 0);
-      $db->exec('BEGIN');
-      $n = tag_merge($db, $from, $into, current_user());
-      $db->exec('COMMIT');
+      $n = db_tx($db, static fn() => tag_merge($db, $from, $into, current_user()));
       flash_set('ok', "Tag fusi ($n voci aggiornate).");
     } elseif ($action === 'merge_dismiss') {
       $pair = (string)($_POST['pair'] ?? '');
@@ -48,9 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       flash_set('ok', 'Ok, non lo propongo piu\'.');
     } elseif ($action === 'delete') {
       $id = (int)($_POST['id'] ?? 0);
-      $db->exec('BEGIN');
-      $n = tag_delete($db, $id, current_user());   // toglie anche gli #hashtag dal testo
-      $db->exec('COMMIT');
+      $n = db_tx($db, static fn() => tag_delete($db, $id, current_user()));   // toglie anche gli #hashtag dal testo
       flash_set('ok', "Tag eliminato da $n voci.");
     } elseif ($action === 'kind') {
       $id = (int)($_POST['id'] ?? 0);

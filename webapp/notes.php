@@ -10,8 +10,8 @@ function out(array $x, int $code = 200): void {
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') out(['ok' => false, 'error' => 'POST richiesto'], 405);
-if (auth_user() === null)                  out(['ok' => false, 'error' => 'non autenticato'], 401);
-if (!csrf_check())                         out(['ok' => false, 'error' => 'CSRF non valido'], 403);
+if (auth_user() === null)                  out(['ok' => false, 'login' => true, 'error' => 'accesso scaduto'], 401);
+if (!csrf_check())                         out(['ok' => false, 'csrf' => csrf_token(), 'error' => 'pagina scaduta'], 403);
 
 $action = (string)($_POST['action'] ?? '');
 $me = current_user();

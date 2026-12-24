@@ -25,12 +25,11 @@ $err  = '';
 $ip   = login_client_ip();
 $next = safe_next((string)($_POST['next'] ?? $_GET['next'] ?? ''));
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-  if (!csrf_check()) {
-    http_response_code(403);
-    die('CSRF non valido');
-  }
-
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !csrf_check()) {
+  // pagina di accesso rimasta aperta: si ripresenta con un token nuovo
+  http_response_code(403);
+  $err = 'La pagina era aperta da troppo tempo: ripeti l\'accesso.';
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
   $username = trim((string)($_POST['username'] ?? ''));
   $password = (string)($_POST['password'] ?? '');
 

@@ -12,6 +12,7 @@ if (PHP_SAPI !== 'cli') { http_response_code(403); exit("solo da riga di comando
  *   php bin/snippet_maintenance.php --graph        ricostruzione integrale: termini,
  *        TF-IDF, keyword, tag, persone, vettori semantici mancanti, archi, temi
  *   php bin/snippet_maintenance.php --links        anteprime dei link in attesa
+ *   php bin/snippet_maintenance.php --trash        cestino: via le voci scadute
  *
  * Trascrizioni e anteprime recuperano cio' che il bot non ha potuto fare sul
  * momento (servizio ML spento, rete assente); la ricostruzione rende
@@ -25,14 +26,19 @@ $app = is_dir(dirname(__DIR__) . '/webapp') ? dirname(__DIR__) . '/webapp' : dir
 require $app . '/lib.php';
 require $app . '/lib_nlp.php';
 
-$opts = getopt('', ['graph', 'links', 'transcribe', 'help']);
+$opts = getopt('', ['graph', 'links', 'transcribe', 'trash', 'help']);
 if (isset($opts['help'])) {
-  fwrite(STDERR, "uso: php bin/snippet_maintenance.php [--transcribe] [--links] [--graph]\n");
+  fwrite(STDERR, "uso: php bin/snippet_maintenance.php [--transcribe] [--links] [--graph] [--trash]\n");
   exit(0);
 }
-$all = !isset($opts['graph']) && !isset($opts['links']) && !isset($opts['transcribe']);
+$all = !array_intersect_key($opts, ['graph' => 1, 'links' => 1, 'transcribe' => 1, 'trash' => 1]);
 $ts = static fn() => (new DateTime('now', tzobj()))->format('d/m/Y H:i:s');
 $db = db_rw();
+
+/* --- cestino: elimina per sempre cio' che ha superato trash_days --- */
+if ($all || isset($opts['trash'])) {
+  printf("[%s] cestino: %d voci scadute eliminate\n", $ts(), trash_purge_expired($db));
+}
 
 /* --- vocali in sospeso da piu' di 30 minuti (il bot non c'e' riuscito) --- */
 if ($all || isset($opts['transcribe'])) {

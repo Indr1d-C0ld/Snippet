@@ -26,6 +26,13 @@ Config da ambiente (vedi .env.example):
   SNIPPET_PIN / SNIPPET_PIN_TIMEOUT   gate PIN (facoltativo)
   ML_URL / ML_TOKEN                   servizio snippet-ml (facoltativo)
   SNIPPET_TZ      fuso per le notifiche programmate (default Europe/Rome)
+  SNIPPET_STATE_DIR   cartella dei messaggi in attesa di consegna (default: quella
+                      di systemd, StateDirectory=, altrimenti state/ accanto al bot)
+
+Nessun messaggio si perde: ognuno viene scritto su disco prima di essere
+inviato alla webapp e cancellato solo quando la voce e' salvata. Se la webapp,
+la rete o Telegram non rispondono, il bot riprova da solo con pause crescenti,
+anche dopo un riavvio.
 """
 
 import os
@@ -37,6 +44,7 @@ import json
 import logging
 import threading
 import itertools
+from pathlib import Path
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -73,6 +81,8 @@ PIN_FAIL: dict = {}     # chat_id -> [tentativi_falliti, blocco_fino_a_epoch]
 QUEUE: dict = {}        # chat_id -> [callable]: contenuti in attesa dello sblocco
 HINTS: dict = {}        # token -> dict: bottoni dei suggerimenti (persone/tag)
 _TOK = itertools.count(1)
+
+API_DOWN = "snippet non risponde"
 
 _CANCEL_KB = [[{"text": "✕ annulla", "callback_data": "cancel"}]]
 
@@ -148,6 +158,7 @@ BOT_COMMANDS = [
     ("stats", "numeri e streak"),
     ("saved", "ricerche salvate"),
     ("notifiche", "ricordi, digest e promemoria"),
+    ("cestino", "voci eliminate, da ripristinare"),
     ("rebuild", "ricalcola le correlazioni"),
     ("lock", "blocca il bot (richiede il PIN)"),
     ("help", "guida"),
@@ -180,6 +191,7 @@ HELP = (
     "/e &lt;slug|id&gt; — apri una voce\n"
     "/ricordi · /digest — il passato e la settimana\n"
     "/stats · /saved · /notifiche\n"
+    "/cestino — voci eliminate, da ripristinare\n"
     "/rebuild — ricalcola le correlazioni\n"
     "/lock — blocca il bot (poi serve il PIN)"
 )
@@ -187,7 +199,10 @@ HELP = (
 
 # --------------------------------------------------------------------------- IO
 
-def tg(method, **params):
+def tg_call(method, **params):
+    """Chiama l'API di Telegram. Ritorna (risultato, errore): errore e' None se
+    e' andata bene, "" se Telegram non ha risposto (si puo' riprovare),
+    altrimenti la spiegazione di Telegram."""
     files = params.pop("_files", None)
     # per il long-poll (getUpdates) il read-timeout deve superare `timeout`
     lp = params.get("timeout", 0)
@@ -199,12 +214,19 @@ def tg(method, **params):
             r = requests.post(f"{TG}/{method}", json=params, timeout=read_to)
         d = r.json()
     except Exception as e:  # noqa: BLE001
-        log.warning("tg %s: %s", method, e)
-        return None
+        # il testo dell'eccezione contiene l'URL, cioe' il token del bot
+        log.warning("tg %s: %s", method, str(e).replace(BOT_TOKEN, "***"))
+        return None, ""
     if not d.get("ok"):
-        log.warning("tg %s -> %s", method, d.get("description"))
-        return None
-    return d.get("result")
+        why = str(d.get("description") or "errore")
+        log.warning("tg %s -> %s", method, why)
+        busy = d.get("error_code") == 429 or int(d.get("error_code") or 0) >= 500
+        return None, "" if busy else why
+    return d.get("result"), None
+
+
+def tg(method, **params):
+    return tg_call(method, **params)[0]
 
 
 def api(cmd, from_id, **kw):
@@ -216,7 +238,8 @@ def api(cmd, from_id, **kw):
                           timeout=timeout)
         return r.json()
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": str(e)}
+        log.warning("api %s: %s", cmd, e)
+        return {"ok": False, "error": API_DOWN, "down": True}
 
 
 def send(chat_id, text, kb=None, preview=False, reply_to=None, content=False):
@@ -473,60 +496,223 @@ def send_hints(chat_id, slug, d):
 
 # ------------------------------------------------------------------- capture
 
+class FileRefused(Exception):
+    """Telegram non dara' mai questo file al bot (di solito: oltre 20 MB)."""
+
+
 def download(file_id):
-    f = tg("getFile", file_id=file_id)
+    """Contenuto di un file di Telegram; None se ora non si riesce (riprovare)."""
+    f, err = tg_call("getFile", file_id=file_id)
+    if err:
+        raise FileRefused(err)
     if not f or "file_path" not in f:
         return None
     try:
         r = requests.get(f"https://api.telegram.org/file/bot{BOT_TOKEN}/{f['file_path']}", timeout=UPLOAD_T)
+        r.raise_for_status()
         return r.content
     except Exception as e:  # noqa: BLE001
-        log.warning("download: %s", e)
+        log.warning("download: %s", str(e).replace(BOT_TOKEN, "***"))
         return None
 
 
+def state_dir():
+    """Cartella scrivibile per i messaggi in attesa, o None."""
+    cands = [os.environ.get("SNIPPET_STATE_DIR"), os.environ.get("STATE_DIRECTORY", "").split(":")[0],
+             Path(__file__).resolve().parent / "state"]
+    for c in cands:
+        if not c:
+            continue
+        d = Path(c) / "in-attesa"
+        try:
+            d.mkdir(parents=True, exist_ok=True, mode=0o700)
+            probe = d / ".prova"
+            probe.write_text("")
+            probe.unlink()
+            return d
+        except OSError:
+            continue
+    return None
+
+
+class Outbox:
+    """Messaggi ricevuti e non ancora diventati voci. Ognuno e' un file JSON,
+    scritto prima del primo tentativo e cancellato quando la voce e' salvata:
+    ne' un errore ne' un riavvio lo fanno sparire. L'invio e' ripetibile, la
+    webapp riconosce lo stesso messaggio (chat + numero) e non lo duplica."""
+
+    GIVE_UP = 7 * 86400        # dopo una settimana si smette e lo si dice
+
+    def __init__(self, folder):
+        self.dir = folder
+        self.items = {}         # chiave -> dict
+        self.busy = set()
+        self.lock = threading.Lock()
+        if folder is None:
+            log.warning("nessuna cartella scrivibile: i messaggi in attesa restano solo in memoria "
+                        "(imposta StateDirectory= nell'unita' systemd o SNIPPET_STATE_DIR)")
+            return
+        for f in sorted(folder.glob("*.json")):
+            try:
+                self.items[f.stem] = json.loads(f.read_text(encoding="utf-8")) | {"next": 0}
+            except (OSError, ValueError) as e:
+                log.error("messaggio in attesa illeggibile %s: %s", f.name, e)
+
+    def _write(self, key):
+        if self.dir is None:
+            return
+        tmp = self.dir / (key + ".tmp")
+        with open(tmp, "w", encoding="utf-8", opener=lambda p, fl: os.open(p, fl, 0o600)) as f:
+            json.dump(self.items[key], f, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, self.dir / (key + ".json"))
+
+    def add(self, msg, uid):
+        key = f"{msg['chat']['id']}_{msg['message_id']}"
+        with self.lock:
+            if key not in self.items:
+                self.items[key] = {"msg": msg, "uid": uid, "since": time.time(), "tries": 0, "next": 0, "told": False}
+                try:
+                    self._write(key)
+                except OSError as e:
+                    log.error("messaggio non scritto su disco: %s", e)
+        return key
+
+    def run(self, key):
+        """Un tentativo di consegna. Le eccezioni non toccano il messaggio."""
+        with self.lock:
+            it = self.items.get(key)
+            if it is None or key in self.busy:
+                return
+            self.busy.add(key)
+        try:
+            done = deliver_message(it)
+        except Exception:  # noqa: BLE001
+            log.exception("consegna di %s", key)
+            done = False
+        with self.lock:
+            self.busy.discard(key)
+            if done:
+                self.items.pop(key, None)
+                if self.dir is not None:
+                    (self.dir / (key + ".json")).unlink(missing_ok=True)
+                return
+            it["tries"] += 1
+            it["next"] = time.time() + min(900, 15 * 2 ** min(it["tries"] - 1, 6))
+            first, it["told"] = not it["told"], True
+            expired = time.time() - it["since"] > self.GIVE_UP
+            if expired:
+                self.items.pop(key, None)
+                if self.dir is not None:
+                    self._park(key, it)
+            else:
+                try:
+                    self._write(key)
+                except OSError as e:
+                    log.error("messaggio non scritto su disco: %s", e)
+        chat_id, mid = it["msg"]["chat"]["id"], it["msg"]["message_id"]
+        if expired:
+            send(chat_id, "⚠️ Dopo una settimana di tentativi non sono riuscito a salvare questo messaggio. "
+                          "Rimandamelo quando snippet funziona.", reply_to=mid)
+        elif first:
+            send(chat_id, "⏳ Ora non riesco a salvarlo. Il messaggio è al sicuro: "
+                          "riprovo da solo e ti avviso quando è fatto.", reply_to=mid)
+
+    def _park(self, key, it):
+        """Mai cancellare: il file resta, con un altro nome."""
+        try:
+            (self.dir / (key + ".abbandonato")).write_text(json.dumps(it, ensure_ascii=False), encoding="utf-8")
+            (self.dir / (key + ".json")).unlink(missing_ok=True)
+        except OSError as e:
+            log.error("messaggio abbandonato non spostato: %s", e)
+
+    def retry_due(self):
+        now = time.time()
+        with self.lock:
+            due = [k for k, v in self.items.items() if v["next"] <= now and k not in self.busy]
+        for k in due:
+            self.run(k)
+
+    def worker(self):
+        while True:
+            time.sleep(10)
+            try:
+                self.retry_due()
+            except Exception:  # noqa: BLE001
+                log.exception("messaggi in attesa")
+
+
+OUTBOX = None
+
+
 def capture(msg, uid):
-    chat_id = msg["chat"]["id"]
+    """Un messaggio diventa una voce: prima al sicuro su disco, poi l'invio."""
+    global OUTBOX
+    if OUTBOX is None:
+        OUTBOX = Outbox(state_dir())
+    OUTBOX.run(OUTBOX.add(msg, uid))
+
+
+def message_files(msg):
+    """Allegati di un messaggio: [(file_id, tipo, nome, mime)]."""
+    out = []
+    if msg.get("photo"):
+        p = msg["photo"][-1]
+        out.append((p["file_id"], "photo", f"photo_{p['file_unique_id']}.jpg", "image/jpeg"))
+    for field, name, ext, mime in (("voice", "voice", "oga", "audio/ogg"), ("audio", "audio", "mp3", "audio/mpeg"),
+                                   ("video", "video", "mp4", "video/mp4"),
+                                   ("document", "doc", "bin", "application/octet-stream")):
+        if msg.get(field):
+            a = msg[field]
+            out.append((a["file_id"], field, a.get("file_name") or f"{name}_{a['file_unique_id']}.{ext}",
+                        a.get("mime_type") or mime))
+    return out
+
+
+def deliver_message(it):
+    """Prova a trasformare un messaggio in voce. True = finita (salvata, o
+    rifiutata per sempre e detto all'utente); False = da riprovare."""
+    msg, uid = it["msg"], it["uid"]
+    chat_id, mid = msg["chat"]["id"], msg["message_id"]
     text = msg.get("text") or msg.get("caption") or ""
     # tolleranza: un "\n" digitato/incollato letteralmente diventa un a-capo vero
     if "\\n" in text or "\\r" in text:
         text = text.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "\n")
     payload = {
         "text": text, "from_id": uid, "chat_id": chat_id,
-        "message_id": msg["message_id"], "update_id": 0,
+        "message_id": mid, "update_id": 0,
         "date": msg.get("date", 0), "source": "telegram", "attachments": [],
     }
     files = {}
     audio = []          # (indice allegato, bytes) da trascrivere
+    missing = []        # allegati che non si possono salvare
 
-    def grab(file_id, kind, name, mime):
-        blob = download(file_id)
+    for file_id, kind, name, mime in message_files(msg):
+        try:
+            blob = download(file_id)
+        except FileRefused as e:
+            big = "too big" in str(e).lower()
+            missing.append(f"{name}: " + ("supera i 20 MB, il massimo che Telegram passa ai bot" if big else str(e)))
+            continue
         if blob is None:
-            return
+            if text and it["tries"] >= 8:       # oltre un'ora: intanto si salva il testo
+                missing.append(f"{name}: Telegram non lo consegna, rimandalo")
+                continue
+            return False
         idx = len(payload["attachments"])
         files[f"file{idx}"] = (name, blob, mime)
         payload["attachments"].append({"kind": kind, "orig_name": name, "mime": mime, "tg_file_id": file_id})
         if kind in ("voice", "audio"):
             audio.append((idx, blob))
 
-    if msg.get("photo"):
-        p = msg["photo"][-1]
-        grab(p["file_id"], "photo", f"photo_{p['file_unique_id']}.jpg", "image/jpeg")
-    if msg.get("voice"):
-        v = msg["voice"]
-        grab(v["file_id"], "voice", f"voice_{v['file_unique_id']}.oga", v.get("mime_type") or "audio/ogg")
-    if msg.get("audio"):
-        a = msg["audio"]
-        grab(a["file_id"], "audio", a.get("file_name") or f"audio_{a['file_unique_id']}.mp3", a.get("mime_type") or "audio/mpeg")
-    if msg.get("video"):
-        v = msg["video"]
-        grab(v["file_id"], "video", v.get("file_name") or f"video_{v['file_unique_id']}.mp4", v.get("mime_type") or "video/mp4")
-    if msg.get("document"):
-        dd = msg["document"]
-        grab(dd["file_id"], "document", dd.get("file_name") or f"doc_{dd['file_unique_id']}.bin", dd.get("mime_type") or "application/octet-stream")
-
     if not text and not files:
-        return
+        if missing:
+            send(chat_id, "⚠️ Non salvato. " + esc("; ".join(missing)), reply_to=mid)
+        else:
+            send(chat_id, "Questo tipo di messaggio non so ancora salvarlo: "
+                          "vanno bene testo, foto, vocali, audio, video e documenti.", reply_to=mid)
+        return True
     try:
         hdr = {"Authorization": "Bearer " + INGEST_TOKEN}
         if files:
@@ -535,30 +721,56 @@ def capture(msg, uid):
             r = requests.post(INGEST_URL, json=payload, headers=hdr, timeout=HTTP_T)
         d = r.json()
     except Exception as e:  # noqa: BLE001
-        send(chat_id, f"⚠️ errore di invio: {esc(e)}", reply_to=msg["message_id"])
-        return
+        log.warning("ingest: %s", e)
+        return False
     if not d.get("ok"):
-        extra = f"\nil tuo ID: {d['your_id']}" if "your_id" in d else ""
-        send(chat_id, "⚠️ " + esc(d.get("error", "errore")) + extra, reply_to=msg["message_id"])
-        return
-    dup = " <i>(già presente)</i>" if d.get("duplicate") else ""
-    full = api("entry", uid, ref=d["slug"])
-    if full.get("ok"):
-        send(chat_id, f"✓ salvato{dup}", reply_to=msg["message_id"])
-        send_entry(chat_id, full)
-        if not d.get("duplicate"):
-            send_hints(chat_id, d["slug"], d)
-    else:
-        send(chat_id, f"✓ salvato{dup}: {web_url(d['slug'])}", preview=True, reply_to=msg["message_id"])
-    if d.get("duplicate"):
-        return
-    if re.search(r"https?://", text):
-        bg(fetch_links, uid, d["slug"])
-    if audio:
+        log.warning("ingest -> %s %s", r.status_code, d.get("error"))
+        if r.status_code == 400 or "your_id" in d:      # riprovare non cambierebbe nulla
+            extra = f"\nil tuo ID: {d['your_id']}" if "your_id" in d else ""
+            send(chat_id, "⚠️ Non salvato: " + esc(d.get("error", "errore")) + extra, reply_to=mid)
+            return True
+        return False
+    after_save(it, d, text, audio, missing, len(files))
+    return True
+
+
+def after_save(it, d, text, audio, missing, sent):
+    """La voce c'e': scheda, suggerimenti, anteprime e trascrizioni. Un errore
+    qui non deve far ripetere l'invio."""
+    msg, uid = it["msg"], it["uid"]
+    chat_id, mid = msg["chat"]["id"], msg["message_id"]
+    try:
+        lost = sent - len(d.get("attachments") or [])
+        if lost > 0 and not d.get("duplicate"):
+            missing = missing + [f"{lost} allegati rifiutati da snippet (troppo grandi?)"]
+        warn = "\n⚠️ Senza allegato: " + esc("; ".join(missing)) if missing else ""
+        # un messaggio consegnato in ritardo e' gia' stato salvato, ma chi scrive non lo sa
+        dup = " <i>(già presente)</i>" if d.get("duplicate") and not it["told"] else ""
+
+        def show():
+            full = api("entry", uid, ref=d["slug"])
+            if full.get("ok"):
+                send(chat_id, f"✓ salvato{dup}{warn}", reply_to=mid)
+                send_entry(chat_id, full)
+                if not d.get("duplicate"):
+                    send_hints(chat_id, d["slug"], d)
+            else:
+                send(chat_id, f"✓ salvato{dup}{warn}: {web_url(d['slug'])}", preview=True, reply_to=mid)
+
+        if it["told"]:
+            deliver(chat_id, show, "un messaggio in attesa è stato salvato")   # il PIN puo' essere scaduto
+        else:
+            show()
+        if d.get("duplicate"):
+            return
+        if re.search(r"https?://", text):
+            bg(fetch_links, uid, d["slug"])
         att_ids = [a.get("id") for a in d.get("attachments", [])]
         for idx, blob in audio:
             aid = att_ids[idx] if idx < len(att_ids) else None
             bg(transcribe_job, chat_id, uid, d["slug"], aid, blob)
+    except Exception:  # noqa: BLE001
+        log.exception("dopo il salvataggio di %s", d.get("slug"))
 
 
 def fetch_links(uid, slug):
@@ -578,7 +790,12 @@ def transcribe_job(chat_id, uid, slug, att_id, blob):
         r = requests.post(ML_URL + "/transcribe", data=blob, headers=hdr, timeout=TRANSCRIBE_T)
         res = r.json()
     except Exception as e:  # noqa: BLE001
-        res = {"ok": False, "error": str(e)}
+        # il servizio non risponde: il vocale resta "in attesa" e lo riprende la
+        # manutenzione notturna (segnarlo in errore lo escluderebbe per sempre)
+        log.warning("trascrizione: %s", e)
+        msg = "🎙 il servizio di trascrizione non risponde: il vocale è salvato, riprovo stanotte."
+        edit(chat_id, note["message_id"], msg) if note else send(chat_id, msg)
+        return
     if not res.get("ok") or not (res.get("text") or "").strip():
         api("transcript", uid, ref=slug, att_id=att_id, error=1)
         msg = "⚠️ trascrizione non riuscita: " + esc(res.get("error") or "nessun parlato riconosciuto")
@@ -586,14 +803,18 @@ def transcribe_job(chat_id, uid, slug, att_id, blob):
         return
     d = api("transcript", uid, ref=slug, att_id=att_id, text=res["text"])
     took = int(time.time() - t0)
+    if not d.get("ok"):
+        msg = "⚠️ trascrizione non salvata: " + esc(d.get("error", "errore")) + ". Riprovo stanotte."
+        edit(chat_id, note["message_id"], msg) if note else send(chat_id, msg)
+        return
     if note:
         edit(chat_id, note["message_id"],
              f"🎙 trascrizione pronta <i>({int(res.get('seconds', 0))} s di audio, {took} s)</i>")
-    if d.get("ok"):
-        def show():
-            send_entry(chat_id, d)
-            send_hints(chat_id, slug, d.get("hints"))
-        deliver(chat_id, show, "la trascrizione del vocale è pronta")
+
+    def show():
+        send_entry(chat_id, d)
+        send_hints(chat_id, slug, d.get("hints"))
+    deliver(chat_id, show, "la trascrizione del vocale è pronta")
 
 
 # ------------------------------------------------------------------- comandi
@@ -767,6 +988,20 @@ def digest_message(chat_id, uid, quiet=False):
     return True
 
 
+def do_trash(chat_id, uid):
+    d = api("trash", uid)
+    if not d.get("ok"):
+        send(chat_id, "⚠️ " + esc(d.get("error", "errore")))
+        return
+    if not d["items"]:
+        send(chat_id, "🗑 Il cestino è vuoto.")
+        return
+    kb = [[{"text": f"↩ {x['label'][:40]} · {x['deleted'][:5]}", "callback_data": f"tr:{x['id']}"}] for x in d["items"]]
+    more = f"\n<i>Mostro le ultime {len(d['items'])}: le altre sono nel cestino sul web.</i>" if d["total"] > len(d["items"]) else ""
+    send(chat_id, f"🗑 <b>Cestino</b> ({d['total']}) — un tocco per ripristinare. "
+                  f"Le voci restano {d['days']} giorni.{more}", kb, content=True)
+
+
 DAYS_IT = ["", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
 
 
@@ -897,6 +1132,8 @@ def handle_command(chat_id, uid, text):
         do_stats(chat_id, uid)
     elif cmd == "saved":
         do_saved(chat_id, uid)
+    elif cmd in ("cestino", "trash"):
+        do_trash(chat_id, uid)
     elif cmd in ("notifiche", "notify"):
         settings_cmd(chat_id, uid, arg)
     elif cmd == "rebuild":
@@ -942,6 +1179,9 @@ def handle_awaited(chat_id, uid, st, text):
         do_semantic(chat_id, uid, text)
     elif what == "edit":
         d = api("update", uid, ref=st["ref"], raw=text)
+        if d.get("down"):
+            offer_retry(chat_id, st, text)
+            return
         if d.get("ok"):
             send(chat_id, "✓ aggiornata")
             send_entry(chat_id, d)
@@ -951,7 +1191,16 @@ def handle_awaited(chat_id, uid, st, text):
             send(chat_id, "⚠️ " + esc(d.get("error", "errore")))
     elif what == "note":
         d = api("note_add", uid, ref=st["ref"], text=text)
+        if d.get("down"):
+            offer_retry(chat_id, st, text)
+            return
         _after_mut(chat_id, d, "✓ nota aggiunta")
+    elif what == "append":
+        d = api("append", uid, ref=st["ref"], text=text)
+        if d.get("down"):
+            offer_retry(chat_id, st, text)
+            return
+        _after_mut(chat_id, d, "✓ aggiunto alla voce")
     elif what == "tag":
         d = api("tag_add", uid, ref=st["ref"], name=text)
         _after_mut(chat_id, d, "✓ tag aggiunto")
@@ -960,6 +1209,14 @@ def handle_awaited(chat_id, uid, st, text):
         send(chat_id, "✓ ricerca salvata" if d.get("ok") else "⚠️ " + esc(d.get("error", "errore")))
     else:
         send(chat_id, "…ok")
+
+
+def offer_retry(chat_id, st, text):
+    """La webapp non risponde mentre si modifica o si annota: il testo resta
+    pronto e basta un tocco per riprovare."""
+    STATE[chat_id] = {"retry": {"st": st, "text": text}}
+    send(chat_id, f"⚠️ {API_DOWN}. Il tuo testo è ancora qui.",
+         [[{"text": "🔁 riprova", "callback_data": "retry"}, {"text": "✕ annulla", "callback_data": "cancel"}]])
 
 
 def _after_mut(chat_id, d, okmsg):
@@ -1085,6 +1342,13 @@ def on_callback(cq, uid):
         else:
             tg("editMessageReplyMarkup", chat_id=chat_id, message_id=mid, reply_markup={"inline_keyboard": kb})
         return
+    if data == "retry":
+        pend = (STATE.pop(chat_id, None) or {}).get("retry")
+        answer_cb(cb_id, None if pend else "scaduto")
+        tg("deleteMessage", chat_id=chat_id, message_id=mid)
+        if pend:
+            handle_awaited(chat_id, uid, pend["st"], pend["text"])
+        return
     if data.startswith("rp:"):
         st = STATE.pop(chat_id, None) or {}
         pend = st.get("reply")
@@ -1097,12 +1361,14 @@ def on_callback(cq, uid):
         how = data[3:]
         if how == "a":
             d = api("append", uid, ref=pend["ref"], text=pend["text"])
+            if d.get("down"):
+                offer_retry(chat_id, {"await": "append", "ref": pend["ref"]}, pend["text"])
+                return
             _after_mut(chat_id, d, "✓ aggiunto alla voce")
             if d.get("ok"):
                 send_hints(chat_id, d["entry"]["slug"], d.get("hints"))
         elif how == "n":
-            d = api("note_add", uid, ref=pend["ref"], text=pend["text"])
-            _after_mut(chat_id, d, "✓ nota aggiunta")
+            handle_awaited(chat_id, uid, {"await": "note", "ref": pend["ref"]}, pend["text"])
         elif how == "v":
             capture(pend["msg"], uid)
         return
@@ -1127,8 +1393,20 @@ def on_callback(cq, uid):
         answer_cb(cb_id)
         cur = api("entry", uid, ref=data[3:])
         raw = cur.get("entry", {}).get("raw", "") if cur.get("ok") else ""
-        send(chat_id, "Invia il nuovo testo della voce.\n<i>Testo attuale:</i>\n<pre>"
-             + esc(raw[:3000]) + "</pre>", _CANCEL_KB)
+        if not cur.get("ok"):
+            STATE.pop(chat_id, None)
+            send(chat_id, "⚠️ " + esc(cur.get("error", "errore")))
+            return
+        kb = _CANCEL_KB
+        cut = ""
+        if len(raw) > 3000:
+            # chi copia, corregge e rimanda perderebbe il resto
+            cut = (f"\n⚠️ <b>Il testo è lungo {len(raw)} caratteri e qui ne vedi 3000</b>: "
+                   "il tuo messaggio lo sostituirà tutto. Conviene modificarlo dal web.")
+            if PUBLIC_BASE_URL:
+                kb = [[{"text": "🌐 modifica nel web", "url": f"{PUBLIC_BASE_URL}/edit.php?e={data[3:]}"}]] + _CANCEL_KB
+        send(chat_id, f"Invia il nuovo testo della voce.{cut}\n<i>Testo attuale:</i>\n<pre>"
+             + esc(raw[:3000]) + "</pre>", kb)
         return
     if data.startswith("nt:"):
         STATE[chat_id] = {"await": "note", "ref": data[3:]}
@@ -1143,7 +1421,7 @@ def on_callback(cq, uid):
     if data.startswith("del:"):
         slug = data[4:]
         answer_cb(cb_id)
-        send(chat_id, f"Eliminare la voce <code>{esc(slug)}</code>?",
+        send(chat_id, f"Spostare nel cestino la voce <code>{esc(it_slug(slug))}</code>?",
              [[{"text": "🗑 sì, elimina", "callback_data": f"delok:{slug}"},
                {"text": "✕ annulla", "callback_data": "cancel"}]])
         return
@@ -1151,8 +1429,21 @@ def on_callback(cq, uid):
         d = api("delete", uid, ref=data[6:])
         answer_cb(cb_id, "eliminata" if d.get("ok") else "errore")
         tg("deleteMessage", chat_id=chat_id, message_id=mid)
-        send(chat_id, "🗑 eliminata: " + esc(d.get("deleted", "")) if d.get("ok")
-             else "⚠️ " + esc(d.get("error", "errore")))
+        if d.get("ok"):
+            send(chat_id, f"🗑 nel cestino: <b>{esc(d.get('deleted', ''))}</b>\n"
+                          f"<i>Si può ripristinare entro {d.get('days', 30)} giorni (/cestino).</i>",
+                 [[{"text": "↩ ripristina", "callback_data": f"tr:{d['trash_id']}"}]], content=True)
+        else:
+            send(chat_id, "⚠️ " + esc(d.get("error", "errore")))
+        return
+    if data.startswith("tr:"):
+        d = api("trash_restore", uid, id=int(data[3:]))
+        answer_cb(cb_id, "ripristinata" if d.get("ok") else "errore")
+        if d.get("ok"):
+            send(chat_id, "↩ voce ripristinata")
+            send_entry(chat_id, d)
+        else:
+            send(chat_id, "⚠️ " + esc(d.get("error", "errore")))
         return
     if data.startswith("run:"):
         answer_cb(cb_id)
@@ -1318,7 +1609,31 @@ def tick():
                               "<i>Anche due righe, o un vocale.</i>")
 
 
+def poll(offset, fails):
+    """Un giro di getUpdates. Ritorna (offset, fallimenti di fila): se Telegram
+    non risponde aspetta 2, 4, 8... fino a 60 secondi, invece di ritentare
+    subito all'infinito."""
+    ups = tg("getUpdates", offset=offset, timeout=POLL_T, allowed_updates=["message", "callback_query"])
+    if ups is None:
+        time.sleep(min(60, 2 ** min(fails + 1, 6)))
+        return offset, fails + 1
+    if fails:
+        log.info("Telegram risponde di nuovo (dopo %d tentativi)", fails)
+    for u in ups:
+        offset = u["update_id"] + 1
+        try:
+            handle(u)
+        except Exception:  # noqa: BLE001
+            log.exception("handle update %s", u.get("update_id"))
+            m = u.get("message") or {}
+            if m.get("from", {}).get("id") in ALLOWED_IDS:
+                send(m["chat"]["id"], "⚠️ Errore interno: non so se questo messaggio è stato elaborato. "
+                                      "Controlla con /last.", reply_to=m.get("message_id"))
+    return offset, 0
+
+
 def main():
+    global OUTBOX
     me = tg("getMe")
     tg("setMyCommands", commands=[{"command": c, "description": d} for c, d in BOT_COMMANDS])
     if not ALLOWED_IDS:
@@ -1328,22 +1643,14 @@ def main():
     log.info("gate PIN: %s", ("attivo, finestra %d min" % (PIN_TTL // 60)) if PIN else "non attivo")
     log.info("trascrizione vocali: %s", ML_URL or "non configurata (ML_URL)")
     log.info("snippet-bot avviato come @%s (api: %s)", (me or {}).get("username", "?"), BOT_API_URL)
+    OUTBOX = Outbox(state_dir())
+    if OUTBOX.items:
+        log.info("messaggi in attesa dalla volta scorsa: %d", len(OUTBOX.items))
+    threading.Thread(target=OUTBOX.worker, daemon=True).start()
     threading.Thread(target=scheduler, daemon=True).start()
-    offset = None
+    offset, fails = None, 0
     while True:
-        try:
-            ups = tg("getUpdates", offset=offset, timeout=POLL_T,
-                     allowed_updates=["message", "callback_query"]) or []
-        except Exception as e:  # noqa: BLE001
-            log.warning("getUpdates: %s", e)
-            time.sleep(3)
-            continue
-        for u in ups:
-            offset = u["update_id"] + 1
-            try:
-                handle(u)
-            except Exception:  # noqa: BLE001
-                log.exception("handle update %s", u.get("update_id"))
+        offset, fails = poll(offset, fails)
 
 
 if __name__ == "__main__":

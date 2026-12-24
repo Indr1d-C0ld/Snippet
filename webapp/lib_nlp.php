@@ -25,6 +25,7 @@ require_once __DIR__ . '/lib.php';
 require_once __DIR__ . '/lib_stem.php';
 require_once __DIR__ . '/lib_ml.php';
 require_once __DIR__ . '/lib_links.php';
+require_once __DIR__ . '/lib_history.php';
 
 /* ============================  Stoplist  ============================ */
 
@@ -373,10 +374,15 @@ function nlp_detect_lang(string $text): string {
 
 /* ============================  Tag  ============================ */
 
-/** Normalizza un tag (come annotations.php di RSSIntel). '' se non valido. */
+/**
+ * Normalizza un tag (come annotations.php di RSSIntel). '' se non valido.
+ * "_" vale come uno spazio: un hashtag non puo' contenere spazi, quindi
+ * #alta_velocita' e «alta velocita'» sono lo stesso tag. Il nome salvato e'
+ * sempre quello con lo spazio (dal 24/12/2026).
+ */
 function nlp_tag_normalize(string $t): string {
-  $t = trim(mb_strtolower($t, 'UTF-8'));
-  $t = preg_replace('/[^\p{L}\p{N}\s\-_]/u', '', $t) ?? '';
+  $t = trim(mb_strtolower(str_replace('_', ' ', $t), 'UTF-8'));
+  $t = preg_replace('/[^\p{L}\p{N}\s\-]/u', '', $t) ?? '';
   $t = trim(preg_replace('/\s+/', ' ', $t) ?? '');
   return ($t !== '' && mb_strlen($t, 'UTF-8') <= 40) ? $t : '';
 }
@@ -412,9 +418,7 @@ function nlp_strip_tag_from_raw(string $raw, string $name): string {
   $out = preg_replace_callback(
     '/(?<![\w#])#([\p{L}\p{N}][\p{L}\p{N}_\-]{1,39})/u',
     static function ($m) use ($target) {
-      $n = nlp_tag_normalize(str_replace('_', ' ', $m[1]));
-      $n2 = nlp_tag_normalize($m[1]);
-      return ($n === $target || $n2 === $target) ? '' : $m[0];
+      return nlp_tag_normalize($m[1]) === $target ? '' : $m[0];
     },
     $raw
   ) ?? $raw;
@@ -453,7 +457,8 @@ function nlp_tag_id(SQLite3 $db, string $name, string $kind = 'manual'): int {
  *   [[123]] / [[2026-09-03-7]]  -> backlink verso un'altra voce
  * Titolo (in ordine di precedenza): prima riga nella forma "Titolo :: corpo"
  * (comodo su mobile), oppure "# Titolo", oppure prima riga corta (<= 80)
- * seguita da una riga vuota. La parte-titolo viene rimossa dal corpo.
+ * seguita da una riga vuota e da altro testo. La parte-titolo viene rimossa
+ * dal corpo.
  */
 function nlp_parse_directives(string $raw): array {
   $out = [
@@ -467,16 +472,16 @@ function nlp_parse_directives(string $raw): array {
     $t = trim($ln);
     if ($t !== '' && $t[0] === '!') {
       if (preg_match('~^!data:\s*(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4}))(?:[ T](\d{2}:\d{2}))?\s*$~', $t, $m)) {
-        $ymd = $m[1] !== ''
-          ? sprintf('%s-%s-%s', $m[1], $m[2], $m[3])
-          : sprintf('%04d-%02d-%02d', (int)$m[6], (int)$m[5], (int)$m[4]);
-        $local = $ymd . ' ' . (($m[7] ?? '') !== '' ? $m[7] : '12:00') . ':00';
-        try {
-          $dt = new DateTime($local, tzobj());
+        [$y, $mo, $da] = $m[1] !== '' ? [(int)$m[1], (int)$m[2], (int)$m[3]] : [(int)$m[6], (int)$m[5], (int)$m[4]];
+        $hm = ($m[7] ?? '') !== '' ? $m[7] : '12:00';
+        // Data o ora impossibile (31/02, 25:00): la riga resta nel testo, cosi'
+        // l'errore si vede. DateTime la "correggerebbe" in silenzio (31/02 -> 03/03).
+        if (checkdate($mo, $da, $y) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $hm)) {
+          $dt = new DateTime(sprintf('%04d-%02d-%02d %s:00', $y, $mo, $da, $hm), tzobj());
           $dt->setTimezone(new DateTimeZone('UTC'));
           $out['created_at'] = $dt->format('Y-m-d H:i:s');
-        } catch (Throwable $e) { /* riga ignorata */ }
-        continue;
+          continue;
+        }
       }
       if (preg_match('/^!nolink\s*$/i', $t)) { $out['nolink'] = true;  continue; }
       if (preg_match('/^!pin\s*$/i', $t))    { $out['pinned'] = true;  continue; }
@@ -516,12 +521,13 @@ function nlp_parse_directives(string $raw): array {
       $out['title'] = trim($m[1]);
       $bl[0] = trim($m[2]);
       $body = ltrim(implode("\n", $bl));
-    } elseif (preg_match('/^#\s+(.{1,120})$/', trim($bl[0]), $m)) {
+    } elseif (preg_match('/^#\s+(.{1,' . ENTRY_TITLE_MAX . '})$/u', trim($bl[0]), $m)) {
       $out['title'] = trim($m[1]);
       array_shift($bl);
       $body = ltrim(implode("\n", $bl));
     } elseif (count($bl) >= 2 && trim($bl[0]) !== '' && trim($bl[1]) === ''
-              && mb_strlen(trim($bl[0]), 'UTF-8') <= 80) {
+              && mb_strlen(trim($bl[0]), 'UTF-8') <= 80
+              && nlp_has_own_text(array_slice($bl, 2))) {
       $out['title'] = trim($bl[0]);
       array_shift($bl);
       $body = ltrim(implode("\n", $bl));
@@ -531,6 +537,37 @@ function nlp_parse_directives(string $raw): array {
   $out['body'] = $body;
   $out['tags'] = array_keys($tags);
   return $out;
+}
+
+/** Lunghezza massima di un titolo (riga "# Titolo" o campo del modulo web). */
+const ENTRY_TITLE_MAX = 200;
+
+/**
+ * Le righe dopo la prima contengono testo vero? Hashtag e [[collegamenti]]
+ * aggiunti in fondo da un pulsante, un seguito datato o una trascrizione non
+ * bastano a trasformare in titolo un pensiero di una riga: il pensiero
+ * resterebbe fuori dal corpo della voce.
+ */
+function nlp_has_own_text(array $lines): bool {
+  $rest = implode("\n", $lines);
+  $rest = preg_replace('/(?<![\w#])#[\p{L}\p{N}][\p{L}\p{N}_\-]{1,39}|\[\[[^\]\n]*\]\]/u', '', $rest) ?? $rest;
+  $rest = trim($rest);
+  return $rest !== '' && !str_starts_with($rest, '_(aggiunto il ') && !str_starts_with($rest, '🎙');
+}
+
+/**
+ * Scrive un titolo nel testo grezzo, come riga "# Titolo" in testa. Il testo
+ * grezzo e' l'unica fonte da cui una voce si ricostruisce: un titolo tenuto
+ * solo nella colonna `title` sparirebbe alla prima modifica.
+ */
+function nlp_put_title(string $raw, string $title): string {
+  $title = trim(preg_replace('/\s+/u', ' ', $title) ?? $title);
+  if ($title === '') return $raw;
+  if (mb_strlen($title, 'UTF-8') > ENTRY_TITLE_MAX) {
+    throw new RuntimeException('Titolo troppo lungo (massimo ' . ENTRY_TITLE_MAX . ' caratteri).');
+  }
+  if (nlp_parse_directives($raw)['title'] === $title) return $raw;
+  return '# ' . $title . "\n\n" . ltrim($raw, "\r\n");
 }
 
 /* ============================  Persistenza  ============================ */
@@ -562,6 +599,7 @@ function entry_resolve_ref(SQLite3 $db, string $ref): ?int {
  * $manual_tags: nomi gia' normalizzati. $mentions: id/slug dai [[..]].
  * $opts['rebuild']: chiamata da graph_rebuild(), che ha gia' scritto i
  * termini di tutte le voci e calcola archi e temi alla fine, una volta sola.
+ * $opts['vec']: vettore gia' calcolato da entry_embed_prepare().
  */
 function entry_reindex(SQLite3 $db, int $id, string $body,
                        array $manual_tags, array $mentions, bool $do_links, array $opts = []): void {
@@ -632,8 +670,9 @@ function entry_reindex(SQLite3 $db, int $id, string $body,
   /* --- URL citati: anteprime da scaricare (su richiesta, non qui) --- */
   links_register($db, $id, $body);
 
-  /* --- vettore semantico (se il servizio ML e' attivo) --- */
-  if (!$rebuild && ml_enabled()) entry_embed($db, $id, $title, $body);
+  /* --- vettore semantico, se chi chiama lo ha calcolato (il servizio ML non
+     si interroga da qui: la transazione terrebbe bloccato il database) --- */
+  if (!empty($opts['vec'])) entry_vector_store($db, $id, $opts['vec'][0], $opts['vec'][1]);
 
   /* --- archi in uscita: backlink espliciti --- */
   $db->exec('DELETE FROM links WHERE src_id = ' . $id);
@@ -655,70 +694,91 @@ function entry_reindex(SQLite3 $db, int $id, string $body,
 }
 
 /**
- * Crea una nuova voce ed esegue l'indicizzazione.
+ * Crea una nuova voce ed esegue l'indicizzazione, tutto o niente.
  * $in: raw (obbl.), author (obbl.), source, title, tags[], created_at,
- *      tg_chat_id, tg_message_id, tg_from_id, pinned.
- * Ritorna ['id' => int, 'slug' => string].
+ *      tg_chat_id, tg_message_id, tg_from_id, pinned, client_id.
+ * $after(int $id): altro lavoro da fare nella stessa transazione (allegati).
+ * client_id: chiave scelta da chi invia. Se la risposta si perde e lo stesso
+ * testo arriva di nuovo con la stessa chiave, si ritrova la voce gia' salvata
+ * invece di crearne una seconda.
+ * Ritorna ['id' => int, 'slug' => string] (+ 'duplicate' => true).
  */
-function entry_save(SQLite3 $db, array $in): array {
+function entry_save(SQLite3 $db, array $in, ?callable $after = null): array {
   $raw = (string)($in['raw'] ?? '');
   if (trim($raw) === '') throw new RuntimeException('Corpo vuoto.');
   $author = (string)($in['author'] ?? '');
   if ($author === '') throw new RuntimeException('Autore mancante.');
 
-  // I tag passati a parte (form web, bot) vengono fusi nel raw come #hashtag,
-  // cosi' restano la sola fonte dei tag manuali e sopravvivono a entry_update().
+  // Titolo e tag passati a parte (form web, bot) vengono scritti nel raw, che
+  // resta l'unica fonte: cosi' sopravvivono a entry_update().
+  $raw = nlp_put_title($raw, (string)($in['title'] ?? ''));
   $extra = array_filter(array_map('strval', (array)($in['tags'] ?? [])));
   if ($extra) $raw = nlp_merge_tags_into_raw($raw, $extra);
+
+  // La chiave comprende il testo: chi torna indietro nel browser, cambia
+  // qualcosa e salva di nuovo sta scrivendo un'altra voce.
+  $client = null;
+  if (preg_match('/^[A-Za-z0-9\-]{8,64}$/', (string)($in['client_id'] ?? ''))) {
+    $client = $in['client_id'] . ':' . substr(hash('sha256', $raw), 0, 16);
+  }
+  $find = static function () use ($db, $client): ?array {
+    if ($client === null) return null;
+    $st = $db->prepare('SELECT id, slug FROM entries WHERE client_id = :c');
+    $st->bindValue(':c', $client, SQLITE3_TEXT);
+    $x = $st->execute()->fetchArray(SQLITE3_ASSOC);
+    return $x ? ['id' => (int)$x['id'], 'slug' => (string)$x['slug'], 'duplicate' => true] : null;
+  };
+  if ($dup = $find()) return $dup;
 
   $d = nlp_parse_directives($raw);
   $body  = $d['body'] !== '' ? $d['body'] : trim($raw);
   $title = $d['title'];
-  if ($title === null) {
-    $t = trim((string)($in['title'] ?? ''));
-    $title = $t !== '' ? $t : null;
-  }
   $created = $d['created_at']
     ?? (trim((string)($in['created_at'] ?? '')) ?: now_utc());
   $pinned = !empty($in['pinned']) || $d['pinned'] ? 1 : 0;
+  $vec = entry_embed_prepare(null, $title, $body);
 
-  $manual_tags = $d['tags'];
+  return db_tx($db, static function () use ($db, $in, $after, $raw, $author, $client, $find, $d, $body, $title, $created, $pinned, $vec): array {
+    if ($dup = $find()) return $dup;   // arrivata mentre si calcolava il vettore
 
-  $st = $db->prepare("
-    INSERT INTO entries
-      (title, body, raw, lang, source, author, created_at,
-       word_count, char_count, pinned, tg_chat_id, tg_message_id, tg_from_id)
-    VALUES
-      (:t, :b, :r, :l, :s, :a, :c, :wc, :cc, :pin, :tc, :tm, :tf)
-  ");
-  $st->bindValue(':t', $title, $title === null ? SQLITE3_NULL : SQLITE3_TEXT);
-  $st->bindValue(':b', $body, SQLITE3_TEXT);
-  $st->bindValue(':r', $raw, SQLITE3_TEXT);
-  $st->bindValue(':l', nlp_detect_lang($body) ?: null, SQLITE3_TEXT);
-  $st->bindValue(':s', (string)($in['source'] ?? 'web'), SQLITE3_TEXT);
-  $st->bindValue(':a', $author, SQLITE3_TEXT);
-  $st->bindValue(':c', $created, SQLITE3_TEXT);
-  $st->bindValue(':wc', word_count($body), SQLITE3_INTEGER);
-  $st->bindValue(':cc', mb_strlen($body, 'UTF-8'), SQLITE3_INTEGER);
-  $st->bindValue(':pin', $pinned, SQLITE3_INTEGER);
-  $st->bindValue(':tc', isset($in['tg_chat_id']) ? (int)$in['tg_chat_id'] : null,
-                 isset($in['tg_chat_id']) ? SQLITE3_INTEGER : SQLITE3_NULL);
-  $st->bindValue(':tm', isset($in['tg_message_id']) ? (int)$in['tg_message_id'] : null,
-                 isset($in['tg_message_id']) ? SQLITE3_INTEGER : SQLITE3_NULL);
-  $st->bindValue(':tf', isset($in['tg_from_id']) ? (int)$in['tg_from_id'] : null,
-                 isset($in['tg_from_id']) ? SQLITE3_INTEGER : SQLITE3_NULL);
-  $st->execute();
+    $st = $db->prepare("
+      INSERT INTO entries
+        (title, body, raw, lang, source, author, created_at,
+         word_count, char_count, pinned, tg_chat_id, tg_message_id, tg_from_id, client_id)
+      VALUES
+        (:t, :b, :r, :l, :s, :a, :c, :wc, :cc, :pin, :tc, :tm, :tf, :cid)
+    ");
+    $st->bindValue(':t', $title, $title === null ? SQLITE3_NULL : SQLITE3_TEXT);
+    $st->bindValue(':b', $body, SQLITE3_TEXT);
+    $st->bindValue(':r', $raw, SQLITE3_TEXT);
+    $st->bindValue(':l', nlp_detect_lang($body) ?: null, SQLITE3_TEXT);
+    $st->bindValue(':s', (string)($in['source'] ?? 'web'), SQLITE3_TEXT);
+    $st->bindValue(':a', $author, SQLITE3_TEXT);
+    $st->bindValue(':c', $created, SQLITE3_TEXT);
+    $st->bindValue(':wc', word_count($body), SQLITE3_INTEGER);
+    $st->bindValue(':cc', mb_strlen($body, 'UTF-8'), SQLITE3_INTEGER);
+    $st->bindValue(':pin', $pinned, SQLITE3_INTEGER);
+    $st->bindValue(':tc', isset($in['tg_chat_id']) ? (int)$in['tg_chat_id'] : null,
+                   isset($in['tg_chat_id']) ? SQLITE3_INTEGER : SQLITE3_NULL);
+    $st->bindValue(':tm', isset($in['tg_message_id']) ? (int)$in['tg_message_id'] : null,
+                   isset($in['tg_message_id']) ? SQLITE3_INTEGER : SQLITE3_NULL);
+    $st->bindValue(':tf', isset($in['tg_from_id']) ? (int)$in['tg_from_id'] : null,
+                   isset($in['tg_from_id']) ? SQLITE3_INTEGER : SQLITE3_NULL);
+    $st->bindValue(':cid', $client, $client === null ? SQLITE3_NULL : SQLITE3_TEXT);
+    $st->execute();
 
-  $id = (int)$db->lastInsertRowID();
-  $slug = local_ymd($created) . '-' . $id;
-  $u = $db->prepare('UPDATE entries SET slug = :s WHERE id = :i');
-  $u->bindValue(':s', $slug, SQLITE3_TEXT);
-  $u->bindValue(':i', $id, SQLITE3_INTEGER);
-  $u->execute();
+    $id = (int)$db->lastInsertRowID();
+    $slug = local_ymd($created) . '-' . $id;
+    $u = $db->prepare('UPDATE entries SET slug = :s WHERE id = :i');
+    $u->bindValue(':s', $slug, SQLITE3_TEXT);
+    $u->bindValue(':i', $id, SQLITE3_INTEGER);
+    $u->execute();
 
-  entry_reindex($db, $id, $body, $manual_tags, $d['mentions'], !$d['nolink']);
+    entry_reindex($db, $id, $body, $d['tags'], $d['mentions'], !$d['nolink'], ['vec' => $vec]);
+    if ($after !== null) $after($id);
 
-  return ['id' => $id, 'slug' => $slug] + entry_hints($db, $id, (string)$title, $body);
+    return ['id' => $id, 'slug' => $slug] + entry_hints($db, $id, (string)$title, $body);
+  });
 }
 
 /**
@@ -750,7 +810,7 @@ function entry_append(SQLite3 $db, int $id, string $text, string $editor): array
     $stamp = (new DateTime('now', tzobj()))->format('d/m/Y H:i');
     $new = rtrim($raw) . "\n\n_(aggiunto il $stamp)_\n" . $text;
   }
-  return entry_update($db, $id, $new, $editor);
+  return entry_update($db, $id, $new, $editor, ['reason' => 'aggiunta']);
 }
 
 /**
@@ -761,57 +821,83 @@ function entry_append(SQLite3 $db, int $id, string $text, string $editor): array
 function attachment_transcript(SQLite3 $db, int $att_id, string $text, string $editor): array {
   $a = $db->querySingle('SELECT id, entry_id FROM attachments WHERE id = ' . $att_id, true);
   if (!$a) throw new RuntimeException('Allegato inesistente.');
-  $text = trim($text);
-  $st = $db->prepare("UPDATE attachments SET transcript = :t, transcript_status = :s WHERE id = :i");
-  $st->bindValue(':t', $text !== '' ? $text : null, $text !== '' ? SQLITE3_TEXT : SQLITE3_NULL);
-  $st->bindValue(':s', $text !== '' ? 'done' : 'error', SQLITE3_TEXT);
-  $st->bindValue(':i', $att_id, SQLITE3_INTEGER);
-  $st->execute();
   $eid = (int)$a['entry_id'];
-  if ($text === '') return ['id' => $eid, 'slug' => (string)$db->querySingle('SELECT slug FROM entries WHERE id=' . $eid)];
+  $text = trim($text);
+  $store = static function () use ($db, $att_id, $text): void {
+    $st = $db->prepare("UPDATE attachments SET transcript = :t, transcript_status = :s WHERE id = :i");
+    $st->bindValue(':t', $text !== '' ? $text : null, $text !== '' ? SQLITE3_TEXT : SQLITE3_NULL);
+    $st->bindValue(':s', $text !== '' ? 'done' : 'error', SQLITE3_TEXT);
+    $st->bindValue(':i', $att_id, SQLITE3_INTEGER);
+    $st->execute();
+  };
+  if ($text === '') {
+    $store();
+    return ['id' => $eid, 'slug' => (string)$db->querySingle('SELECT slug FROM entries WHERE id=' . $eid)];
+  }
   $raw = (string)$db->querySingle('SELECT raw FROM entries WHERE id = ' . $eid);
   $new = (trim($raw) === ENTRY_PLACEHOLDER || trim($raw) === '') ? $text : rtrim($raw) . "\n\n🎙 " . $text;
-  return entry_update($db, $eid, $new, $editor);
+  return entry_update($db, $eid, $new, $editor, ['reason' => 'trascrizione', 'after' => $store]);
 }
 
 /**
- * Riprocessa una voce esistente dal suo testo grezzo aggiornato.
+ * Riprocessa una voce esistente dal suo testo grezzo aggiornato, tutto o
+ * niente. Il testo che viene sostituito resta in entry_revisions.
+ * $opts: reason     motivo della modifica, mostrato nella cronologia
+ *        created_at data da ripristinare (ritorno a una versione precedente)
+ *        embed      false = non chiamare il servizio ML (transazione aperta)
+ *        after      callable() da eseguire nella stessa transazione
  * Lo slug (permalink) NON cambia. Ritorna ['id','slug'].
  */
-function entry_update(SQLite3 $db, int $id, string $raw, string $editor): array {
-  $cur = $db->querySingle('SELECT slug, created_at, pinned FROM entries WHERE id = ' . $id, true);
-  if (!$cur) throw new RuntimeException('Voce inesistente.');
+function entry_update(SQLite3 $db, int $id, string $raw, string $editor, array $opts = []): array {
   if (trim($raw) === '') throw new RuntimeException('Corpo vuoto.');
+  if (!$db->querySingle('SELECT id FROM entries WHERE id = ' . $id)) throw new RuntimeException('Voce inesistente.');
 
   $d = nlp_parse_directives($raw);
   $body  = $d['body'] !== '' ? $d['body'] : trim($raw);
   $title = $d['title'];
-  $created = $d['created_at'] ?? (string)$cur['created_at'];
+  $vec = ($opts['embed'] ?? true) ? entry_embed_prepare($db, $title, $body, $id) : null;
 
-  $st = $db->prepare("
-    UPDATE entries SET
-      title = :t, body = :b, raw = :r, lang = :l, created_at = :c,
-      word_count = :wc, char_count = :cc, pinned = :pin,
-      updated_at = :now
-    WHERE id = :i
-  ");
-  $st->bindValue(':t', $title, $title === null ? SQLITE3_NULL : SQLITE3_TEXT);
-  $st->bindValue(':b', $body, SQLITE3_TEXT);
-  $st->bindValue(':r', $raw, SQLITE3_TEXT);
-  $st->bindValue(':l', nlp_detect_lang($body) ?: null, SQLITE3_TEXT);
-  $st->bindValue(':c', $created, SQLITE3_TEXT);
-  $st->bindValue(':wc', word_count($body), SQLITE3_INTEGER);
-  $st->bindValue(':cc', mb_strlen($body, 'UTF-8'), SQLITE3_INTEGER);
-  // Il pin e' uno stato della voce, non del testo: una modifica non lo azzera.
-  // La direttiva !pin puo' solo ATTIVARLO; per toglierlo si usa il pulsante.
-  $st->bindValue(':pin', ($d['pinned'] || (int)$cur['pinned'] === 1) ? 1 : 0, SQLITE3_INTEGER);
-  $st->bindValue(':now', now_utc(), SQLITE3_TEXT);
-  $st->bindValue(':i', $id, SQLITE3_INTEGER);
-  $st->execute();
+  return db_tx($db, static function () use ($db, $id, $raw, $editor, $opts, $d, $body, $title, $vec): array {
+    $cur = $db->querySingle('SELECT slug, title, raw, created_at, updated_at, pinned FROM entries WHERE id = ' . $id, true);
+    if (!$cur) throw new RuntimeException('Voce inesistente.');
+    $created = $d['created_at'] ?? (string)($opts['created_at'] ?? $cur['created_at']);
 
-  entry_reindex($db, $id, $body, $d['tags'], $d['mentions'], !$d['nolink']);
+    if (str_replace("\r\n", "\n", (string)$cur['raw']) !== str_replace("\r\n", "\n", $raw)) {
+      if (trim((string)$cur['raw']) !== ENTRY_PLACEHOLDER) {
+        revision_add($db, $id, $cur, $editor, (string)($opts['reason'] ?? 'modifica'));
+      }
+      // Il messaggio originale non deve restare nel log di ingest: se dalla
+      // voce si toglie una frase, l'unica copia e' quella nella cronologia,
+      // che si puo' vedere e cancellare.
+      $db->exec('UPDATE ingest_log SET raw_json = NULL WHERE raw_json IS NOT NULL AND entry_id = ' . $id);
+    }
 
-  return ['id' => $id, 'slug' => (string)$cur['slug']] + entry_hints($db, $id, (string)$title, $body);
+    $st = $db->prepare("
+      UPDATE entries SET
+        title = :t, body = :b, raw = :r, lang = :l, created_at = :c,
+        word_count = :wc, char_count = :cc, pinned = :pin,
+        updated_at = :now
+      WHERE id = :i
+    ");
+    $st->bindValue(':t', $title, $title === null ? SQLITE3_NULL : SQLITE3_TEXT);
+    $st->bindValue(':b', $body, SQLITE3_TEXT);
+    $st->bindValue(':r', $raw, SQLITE3_TEXT);
+    $st->bindValue(':l', nlp_detect_lang($body) ?: null, SQLITE3_TEXT);
+    $st->bindValue(':c', $created, SQLITE3_TEXT);
+    $st->bindValue(':wc', word_count($body), SQLITE3_INTEGER);
+    $st->bindValue(':cc', mb_strlen($body, 'UTF-8'), SQLITE3_INTEGER);
+    // Il pin e' uno stato della voce, non del testo: una modifica non lo azzera.
+    // La direttiva !pin puo' solo ATTIVARLO; per toglierlo si usa il pulsante.
+    $st->bindValue(':pin', ($d['pinned'] || (int)$cur['pinned'] === 1) ? 1 : 0, SQLITE3_INTEGER);
+    $st->bindValue(':now', now_utc(), SQLITE3_TEXT);
+    $st->bindValue(':i', $id, SQLITE3_INTEGER);
+    $st->execute();
+
+    entry_reindex($db, $id, $body, $d['tags'], $d['mentions'], !$d['nolink'], ['vec' => $vec]);
+    if (isset($opts['after'])) ($opts['after'])();
+
+    return ['id' => $id, 'slug' => (string)$cur['slug']] + entry_hints($db, $id, (string)$title, $body);
+  });
 }
 
 /**
@@ -888,43 +974,6 @@ function graph_rebuild(SQLite3 $db): array {
   ];
 }
 
-/**
- * Elimina una voce E i file dei suoi allegati dal disco.
- * Va usata al posto di un semplice DELETE: il vincolo ON DELETE CASCADE
- * rimuove le righe di `attachments` ma lascerebbe i file orfani per sempre
- * (audit 14/09/2026). I percorsi vanno letti PRIMA della cancellazione.
- * Ritorna ['label' => string, 'files' => int].
- */
-function entry_delete(SQLite3 $db, int $id): array {
-  $row = $db->querySingle('SELECT id, title, body FROM entries WHERE id = ' . $id, true);
-  if (!$row) throw new RuntimeException('Voce inesistente.');
-  $label = trim((string)($row['title'] ?? ''));
-  if ($label === '') $label = first_line((string)($row['body'] ?? ''), 70);
-  if ($label === '') $label = 'voce ' . $id;
-
-  $paths = [];
-  $st = $db->prepare('SELECT path FROM attachments WHERE entry_id = :i');
-  $st->bindValue(':i', $id, SQLITE3_INTEGER);
-  $r = $st->execute();
-  while ($x = $r->fetchArray(SQLITE3_ASSOC)) $paths[] = (string)$x['path'];
-
-  $db->exec('DELETE FROM entries WHERE id = ' . $id);
-
-  $removed = 0;
-  $base = realpath((string)cfg()['attachments_dir']);
-  if ($base !== false) {
-    foreach ($paths as $rel) {
-      $full = realpath($base . '/' . $rel);
-      // stesso prefix-check di attachment.php: mai uscire da attachments_dir
-      if ($full !== false && str_starts_with($full, $base . DIRECTORY_SEPARATOR) && is_file($full)) {
-        if (@unlink($full)) $removed++;
-      }
-    }
-    @rmdir($base . '/' . $id);   // rimuove la cartella della voce se vuota
-  }
-  return ['label' => $label, 'files' => $removed];
-}
-
 /* ============================  Persone  ============================ */
 
 /**
@@ -995,7 +1044,7 @@ function nlp_person_skipwords(array $persons): array {
  */
 function nlp_person_hits(string $text, array $persons, array $tags = []): array {
   $hits = [];
-  $tagset = array_fill_keys($tags, true);
+  $tagset = array_fill_keys(array_map(static fn($t) => str_replace(' ', '', (string)$t), $tags), true);
   foreach ($persons as $id => $p) {
     $t = $text;
     $n = 0;
@@ -1041,7 +1090,9 @@ function nlp_person_candidates(SQLite3 $db, string $text, array $persons, int $m
   // parole che nel testo compaiono ANCHE in minuscolo: sono nomi comuni
   // scritti con la maiuscola (titoli, enfasi), non nomi di persona
   $lower = [];
-  if (preg_match_all('/(?<![\p{L}#@_])\p{Ll}[\p{Ll}]*/u', $text, $lm))   // gli #hashtag non contano $lower = array_fill_keys($lm[0], true);
+  if (preg_match_all('/(?<![\p{L}#@_])\p{Ll}[\p{Ll}]*/u', $text, $lm)) {
+    $lower = array_fill_keys($lm[0], true);   // gli #hashtag non contano
+  }
   if (!preg_match_all("/\p{Lu}[\p{Ll}'’]+(?:[ \t]+\p{Lu}[\p{Ll}'’]+){0,2}/u", $text, $m, PREG_OFFSET_CAPTURE)) return [];
 
   $cands = [];
@@ -1315,12 +1366,13 @@ function graph_clusters(SQLite3 $db, ?array $corpus = null): int {
   $groups = array_values(array_filter($groups, static fn($g) => count($g) >= 2));
   usort($groups, static fn($a, $b) => [count($b), min($a)] <=> [count($a), min($b)]);
 
+  $ids = cluster_stable_ids($db, $groups);
   $db->exec('UPDATE entries SET cluster = NULL');
   $db->exec('DELETE FROM clusters');
   $skip = nlp_person_skipwords(nlp_persons($db));
   $ins = $db->prepare('INSERT INTO clusters(id, label, size, terms) VALUES(:i, :l, :s, :t)');
   foreach ($groups as $k => $members) {
-    $cid = $k + 1;
+    $cid = $ids[$k];
     $sum = [];
     foreach ($members as $m) foreach ($corpus['w'][$m] ?? [] as $s => $w) $sum[$s] = ($sum[$s] ?? 0) + $w;
     // un termine presente in un solo membro non caratterizza il gruppo
@@ -1346,6 +1398,42 @@ function graph_clusters(SQLite3 $db, ?array $corpus = null): int {
     $db->exec('UPDATE entries SET cluster = ' . $cid . ' WHERE id IN (' . implode(',', array_map('intval', $members)) . ')');
   }
   return count($groups);
+}
+
+/**
+ * Numero di ogni gruppo appena calcolato. Un tema conserva il suo numero
+ * finche' conserva almeno meta' delle voci (sue o del gruppo nuovo), anche se
+ * cresce o cambia etichetta; un tema nuovo ne prende uno mai usato. Cosi' un
+ * link o una ricerca salvata con tema:2 non finisce su un altro argomento.
+ * $groups: [k => [id voce, ...]]. Ritorna [k => numero].
+ */
+function cluster_stable_ids(SQLite3 $db, array $groups): array {
+  $old = $size = [];
+  $r = $db->query('SELECT id, cluster FROM entries WHERE cluster IS NOT NULL');
+  while ($r && ($x = $r->fetchArray(SQLITE3_NUM))) {
+    $old[(int)$x[0]] = (int)$x[1];
+    $size[(int)$x[1]] = ($size[(int)$x[1]] ?? 0) + 1;
+  }
+  $pairs = [];
+  foreach ($groups as $k => $members) {
+    $common = [];
+    foreach ($members as $m) if (isset($old[$m])) $common[$old[$m]] = ($common[$old[$m]] ?? 0) + 1;
+    foreach ($common as $cid => $n) {
+      if ($n * 2 >= min($size[$cid], count($members))) $pairs[] = [$n, $cid, $k];
+    }
+  }
+  usort($pairs, static fn($a, $b) => [$b[0], $a[1], $a[2]] <=> [$a[0], $b[1], $b[2]]);
+  $ids = $used = [];
+  foreach ($pairs as [, $cid, $k]) {
+    if (isset($ids[$k]) || isset($used[$cid])) continue;
+    $ids[$k] = $cid;
+    $used[$cid] = true;
+  }
+  $last = max((int)kv_get($db, 'cluster.last_id', '0'), $size ? max(array_keys($size)) : 0,
+              (int)$db->querySingle('SELECT MAX(id) FROM clusters'));
+  foreach (array_keys($groups) as $k) if (!isset($ids[$k])) $ids[$k] = ++$last;
+  kv_set($db, 'cluster.last_id', (string)$last);
+  return $ids;
 }
 
 /** Etichetta leggibile del tipo di arco. */
@@ -1480,7 +1568,7 @@ function tag_merge(SQLite3 $db, int $from_id, int $into_id, string $editor): int
     $raw = (string)$db->querySingle('SELECT raw FROM entries WHERE id = ' . $eid);
     $new = nlp_strip_tag_from_raw($raw, $from);
     if ($new !== $raw) {
-      entry_update($db, $eid, nlp_merge_tags_into_raw($new, [$into]), $editor);
+      entry_update($db, $eid, nlp_merge_tags_into_raw($new, [$into]), $editor, ['reason' => 'fusione tag', 'embed' => false]);
     } else {
       $db->exec("INSERT OR IGNORE INTO entry_tags(entry_id, tag_id, auto, weight)
                  SELECT entry_id, $into_id, auto, weight FROM entry_tags WHERE tag_id = $from_id AND entry_id = $eid");
@@ -1513,7 +1601,7 @@ function tag_delete(SQLite3 $db, int $tid, string $editor): int {
   foreach ($ids as $eid) {
     $raw = (string)$db->querySingle('SELECT raw FROM entries WHERE id = ' . $eid);
     $new = nlp_strip_tag_from_raw($raw, $name);
-    if ($new !== $raw && trim($new) !== '') entry_update($db, $eid, $new, $editor);
+    if ($new !== $raw && trim($new) !== '') entry_update($db, $eid, $new, $editor, ['reason' => 'tag eliminato', 'embed' => false]);
   }
   $n = (int)$db->querySingle('SELECT COUNT(*) FROM entry_tags WHERE tag_id = ' . $tid);
   $db->exec('DELETE FROM tags WHERE id = ' . $tid);
@@ -1607,7 +1695,7 @@ function md_inline(string $s): string {
   ) ?? $esc;
   // #hashtag -> pagina del tag (non dentro le entita' HTML tipo &#039;)
   $esc = preg_replace_callback('/(?<![\w&#\/])#([\p{L}\p{N}][\p{L}\p{N}_\-]{1,39})/u', static function ($m) use ($hold) {
-    $n = nlp_tag_normalize(str_replace('_', ' ', $m[1]));
+    $n = nlp_tag_normalize($m[1]);
     return $n === '' ? $m[0] : $hold('<a class="hashtag" href="tags.php?tag=' . rawurlencode($n) . '">#' . $m[1] . '</a>');
   }, $esc) ?? $esc;
   // enfasi

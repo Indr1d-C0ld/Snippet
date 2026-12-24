@@ -6,7 +6,7 @@
 <FilesMatch "\.(sql|db|db-wal|db-shm|sqlite|sqlite3)$">
   Require all denied
 </FilesMatch>
-<FilesMatch "^(config|migrations)\.php$">
+<FilesMatch "^(config|migrations|lib_history|lib_repair)\.php$">
   Require all denied
 </FilesMatch>
 # copie di sicurezza e file temporanei degli editor: mai serviti
@@ -23,7 +23,7 @@
 # primo livello.)
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteRule ^(bin|deploy|tests)/ - [F,L]
+  RewriteRule ^(bin|deploy|tests|docs|\.github)/ - [F,L]
 </IfModule>
 
 # --- Header di sicurezza + CSP -------------------------------------------------

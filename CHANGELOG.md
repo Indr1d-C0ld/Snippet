@@ -1,5 +1,62 @@
 # Changelog
 
+## 2026-12-24 — Niente si perde
+
+Prima tappa della revisione: nessun testo, titolo o allegato deve più sparire.
+Schema del database dalla versione 6 alla 8. Prima di migrare viene creata una
+copia (`snippet.prima-di-v8.db`, accanto al database); se la copia non riesce,
+la migrazione non parte.
+
+### Nuovo
+- **Cronologia** (`webapp/history.php`, `lib_history.php`): ogni modifica
+  conserva la versione precedente; confronto parola per parola, ripristino,
+  cancellazione di una o di tutte le versioni.
+- **Cestino** (`webapp/trash.php`, `/cestino` e «↩ ripristina» nel bot): una
+  voce eliminata si recupera entro `trash_days` giorni (30) con lo stesso
+  permalink, note, allegati e cronologia. La manutenzione notturna lo svuota.
+- **Bozze automatiche** (`assets/pwa.js`) per voci, modifiche e note. Con la
+  sessione scaduta il testo resta e il token si rinnova da solo (`session.php`).
+- **Coda offline** visibile: si può inviare, riprendere o eliminare; conserva la
+  data di scrittura e non crea doppioni (`entries.client_id`).
+- **Modifiche concorrenti**: se la voce è cambiata altrove, snippet avvisa.
+- **Coda del bot** (`bot/snippet_bot.py`): messaggi su disco prima dell'invio,
+  nuovi tentativi con pause da 15 secondi a 15 minuti, conferma alla consegna.
+- **Script** che il README citava ma che nel repo mancavano: `deploy/install.sh`,
+  `bot/deploy/install-bot.sh`, `bin/snippet_backup.sh`.
+- **Controlli su GitHub** a ogni push (`.github/workflows/test.yml`).
+
+### Corretto
+- Il titolo scritto nel campo del modulo spariva alla prima modifica: ora entra
+  nel testo grezzo come `# Titolo` (massimo 200 caratteri).
+- Un tag aggiunto a un pensiero di una riga lo trasformava in titolo.
+- `casa mia` e `#casa_mia` erano due tag diversi e il primo non si toglieva più.
+- Persone: parole comuni scritte anche in minuscolo («Rosa», «Mercato») venivano
+  proposte come persone, perché il filtro era finito dentro un commento.
+- Una data impossibile in `!data:` veniva cambiata in un'altra senza dirlo; ora
+  la riga resta nel testo.
+- Voce e allegati si salvano insieme o per niente. Un file oltre i 20 MB, che
+  Telegram non passa ai bot, viene segnalato invece di sparire in silenzio.
+- «Ricordami»: due richieste contemporanee venivano prese per un furto e
+  scollegavano tutti i dispositivi. Il gettone precedente vale ora per 2 minuti.
+- Bot senza rete: ritentava senza pausa; ora aspetta da 2 a 60 secondi. Il token
+  non finisce più nei log. Un servizio di trascrizione fermo non segna più il
+  vocale come fallito. Modificare dal bot un testo oltre i 3000 caratteri avvisa
+  che la parte non mostrata andrebbe persa.
+- Mappa: il filtro per tag o tema veniva ignorato quando c'erano più parametri.
+- Temi: il numero di un tema resta lo stesso dopo la ricostruzione notturna.
+- Telefono: i campi Titolo e Tag erano alti 280 px e spingevano Salva fuori
+  dallo schermo.
+- Audio e video: `attachment.php` accetta le richieste parziali, necessarie per
+  spostarsi nell'audio e per Safari su iPhone.
+- Le anteprime dei link si scaricano dopo il salvataggio, che non aspetta più.
+- Il messaggio originale di una voce modificata restava nascosto nel log di
+  ricezione: ora sta nella cronologia, dove si può leggere e cancellare.
+
+### Riparazione dei dati esistenti (migrazione 8)
+- Riporta nel corpo i pensieri di una riga finiti nel titolo, salva nel testo i
+  titoli scritti nel modulo, unisce i tag con `_` a quelli con lo spazio. I
+  titoli già sovrascritti in passato non sono recuperabili.
+
 ## 2026-10-08 (sera) — Trascrizione con Whisper small, correzioni
 
 - **Whisper small predefinito** (`ml/deploy/install-ml.sh`, `ml/.env.example`,

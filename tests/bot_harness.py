@@ -11,14 +11,19 @@ sviluppo (php -S su un DB di prova). Simula conversazioni intere.
 
 Mai contro la produzione: scrive voci di prova.
 """
+import atexit
 import os
+import shutil
 import sys
 import time
+import tempfile
 import itertools
 
 os.environ.setdefault("BOT_TOKEN", "test")
 os.environ.setdefault("ALLOWED_IDS", "273068741")
 os.environ.setdefault("SNIPPET_PIN", "4242")
+os.environ["SNIPPET_STATE_DIR"] = tempfile.mkdtemp(prefix="snippet-bot-prova-")
+atexit.register(shutil.rmtree, os.environ["SNIPPET_STATE_DIR"], ignore_errors=True)
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "bot"))
 import snippet_bot as b  # noqa: E402
 
@@ -140,10 +145,48 @@ def scen_capture():
     return slug
 
 
+def scen_trash():
+    print("\n\033[1mcestino\033[0m")
+    unlock(); LOG.clear()
+    b.handle({"message": msg("Voce da buttare e riprendere, prova del cestino")})
+    slug = b.CARD_MSGS[max(b.CARD_MSGS)]
+    LOG.clear()
+    b.handle(cb(f"del:{slug}"))
+    check(any("nel cestino" in t for t in texts()), "chiede conferma parlando di cestino")
+    b.handle(cb(f"delok:{slug}"))
+    check(not b.api("entry", UID, ref=slug).get("ok"), "la voce non c'è più")
+    undo = next((k["callback_data"] for row in last_kb() for k in row if "ripristina" in k["text"]), "")
+    check(undo.startswith("tr:"), "offre di ripristinarla subito")
+    LOG.clear()
+    b.handle({"message": msg("/cestino")})
+    check(any(k["callback_data"] == undo for row in last_kb() for k in row), "/cestino la elenca")
+    b.handle(cb(undo))
+    check(b.api("entry", UID, ref=slug).get("ok"), "un tocco e torna, con lo stesso permalink")
+    b.handle(cb(undo))
+    check(any("non presente" in t for t in texts()), "ripristinarla due volte non fa danni")
+
+
+def scen_down():
+    print("\n\033[1mwebapp ferma: il messaggio aspetta e poi arriva\033[0m")
+    unlock(); LOG.clear()
+    good, b.INGEST_URL = b.INGEST_URL, "http://127.0.0.1:9/ingest.php"
+    m = msg("Scritta mentre snippet era fermo")
+    b.handle({"message": m})
+    check(any("al sicuro" in t for t in texts()) and len(b.OUTBOX.items) == 1, "avvisa e tiene il messaggio")
+    b.INGEST_URL = good
+    for it in b.OUTBOX.items.values():
+        it["next"] = 0
+    LOG.clear()
+    b.OUTBOX.retry_due()
+    check(any("✓ salvato" in t and "già" not in t for t in texts()) and not b.OUTBOX.items, "tornata la webapp, la voce si salva")
+    d = b.api("search", UID, q="mentre snippet era fermo")
+    check(sum("era fermo" in str(i) for i in d.get("items", [])) >= 1, "e si trova con la ricerca")
+
+
 def scen_commands():
     print("\n\033[1mcomandi nuovi\033[0m")
     unlock()
-    for c, want in [("/persone", "Persone"), (f"/p {PERSON}", PERSON), ("/temi", "Temi"),
+    for c, want in [("/persone", "Persone"), (f"/p {PERSON}", PERSON), ("/temi", "tem"),
                     ("/ricordi", "Ricord"), ("/digest", "settimana"), ("/notifiche", "Notifiche"),
                     ("/sig problemi con i colleghi", "significato"), ("/help", "trascritti")]:
         LOG.clear()
@@ -203,7 +246,7 @@ def scen_voice():
 
 
 if __name__ == "__main__":
-    want = sys.argv[1:] or ["gate", "capture", "commands", "scheduler", "voice"]
+    want = sys.argv[1:] or ["gate", "capture", "trash", "down", "commands", "scheduler", "voice"]
     for w in want:
         globals()["scen_" + w]()
     print(f"\n{PASS} superati, {FAIL} falliti")

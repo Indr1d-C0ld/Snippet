@@ -140,7 +140,7 @@ foreach ($edges as $e) {
 }
 
 $themes = [];
-$tr = $db->query('SELECT id, label, size FROM clusters ORDER BY id');
+$tr = $db->query('SELECT id, label, size FROM clusters ORDER BY size DESC, id');
 while ($tr && ($x = $tr->fetchArray(SQLITE3_ASSOC))) $themes[] = ['id' => (int)$x['id'], 'label' => (string)$x['label'], 'size' => (int)$x['size']];
 
 echo json_encode([
