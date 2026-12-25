@@ -28,6 +28,8 @@ jobs:
         run: php tests/run.php
       - name: Test via HTTP
         run: python3 tests/test_http.py
+      - name: Copia cifrata su un altro computer
+        run: python3 tests/test_offsite.py
       - name: Installazione di prova
         run: |
           DESTDIR="$RUNNER_TEMP/snippet" bash deploy/install.sh

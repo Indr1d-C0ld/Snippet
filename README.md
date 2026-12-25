@@ -146,6 +146,8 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
   è ferma, il bot avvisa, riprova da solo (anche dopo un riavvio) e conferma.
 - **Copia di sicurezza** quotidiana di database e allegati, e una prima di ogni
   aggiornamento dello schema.
+- **Copia cifrata su un altro computer**, ogni notte, con prova di ripristino e
+  avviso se si ferma. Chi trova la copia non può leggerla.
 
 ## Componenti
 
@@ -181,6 +183,7 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 | `bin/snippet_access.php` | accesso d'emergenza dal server |
 | `bin/make_icons.php` | icone dell'app, dal disegno in `lib_icons.php` |
 | `bin/snippet_backup.sh` | copia locale di database e allegati, verificata, con rotazione |
+| `bin/snippet_offsite.py` | copia cifrata su un altro computer, verifica e ripristino |
 | `tests/` · `.github/workflows/test.yml` | test automatici, eseguiti anche da GitHub a ogni push |
 | `schema.sql` | schema di base (versione 1); il resto arriva da `migrations.php` |
 | `deploy/` · `bot/deploy/` · `ml/deploy/` | `.htaccess`, unit e timer systemd, script di installazione |
@@ -257,10 +260,63 @@ aggiornamenti non lo riaccendono.
 Le copie stanno in `backups/` accanto al database (`BACKUP_DIR`, `KEEP=14`). Per
 ripristinarne una: fermare bot e webserver, rimettere `snippet.db` e
 `attachments/` al loro posto, togliere `snippet.db-wal` e `snippet.db-shm`.
-Sono sullo stesso disco: per proteggersi da un guasto vanno copiate anche
-altrove. Una voce eliminata per sempre resta nelle copie finché non ruotano, e
+Sono sullo stesso disco: contro un guasto serve anche la copia esterna, qui
+sotto. Una voce eliminata per sempre resta nelle copie finché non ruotano, e
 nella copia `snippet.prima-di-v*.db` fatta prima di un aggiornamento, che si
 può cancellare quando tutto è a posto.
+
+### Copia cifrata su un altro computer
+
+`bin/snippet_offsite.py` si usa sul computer che **riceve** la copia, non sul
+server. Entra con SSH, legge database, allegati e `config.php` e li conserva
+cifrati con GnuPG. Sul server non installa niente e non serve root: basta che
+l'utente SSH entri senza password e possa leggere i dati (per esempio perché è
+nel gruppo `www-data`). Richiede Linux, Python 3.9 e GnuPG.
+
+```bash
+python3 bin/snippet_offsite.py prepara --host mioserver --dest ~/copie-snippet   # crea la chiave, chiede una frase
+python3 bin/snippet_offsite.py copia          # la prima copia
+python3 bin/snippet_offsite.py prova          # la decifra e la controlla per intero
+python3 bin/snippet_offsite.py timer          # da adesso, ogni notte alle 4:00
+```
+
+**La chiave.** Ogni notte si usa solo la parte pubblica. Per rileggere servono
+`~/.config/snippet-offsite/chiave-segreta.asc` e la sua frase: se si perdono, le
+copie non si recuperano. Conservarne un altro esemplare fuori da quel computer,
+per esempio in un gestore di password.
+
+**Che cosa resta.** Le ultime 14 versioni e la prima di ogni mese per 6 mesi
+(`impostazioni.ini`, nella stessa cartella della chiave). Gli allegati viaggiano e
+si conservano una volta sola. Una voce eliminata per sempre resta nelle copie
+finché non ruotano. `--limite 500` in `prepara` limita la rete a 500 KiB/s.
+
+**Controlli.** Prima di accettare una copia ne verifica il database. Se le voci si
+sono più che dimezzate avvisa e non cancella le versioni vecchie. Sul desktop
+avvisa anche se da 3 giorni non riesce una copia, e se da 90 giorni non si fa una
+prova di ripristino. `verifica` controlla i file senza bisogno della chiave;
+`elenco` mostra le versioni. La cartella si può copiare anche in uno spazio online:
+in chiaro ci sono solo date, conteggi e impronte dei file cifrati.
+
+#### Ripristinare una copia esterna
+
+```bash
+python3 bin/snippet_offsite.py ripristina ~/ripristino            # o anche: ripristina ~/ripristino 20261225
+rsync -a ~/ripristino/ mioserver:ripristino/
+```
+
+Poi sul server, con snippet già installato (`deploy/install.sh`):
+
+```bash
+sudo systemctl stop snippet-bot apache2
+sudo rm -f /var/lib/snippet/snippet.db-wal /var/lib/snippet/snippet.db-shm
+sudo install -o www-data -g www-data -m 0640 ripristino/snippet.db /var/lib/snippet/snippet.db
+sudo rsync -a --chown=www-data:www-data ripristino/attachments/ /var/lib/snippet/attachments/
+sudo install -o root -g www-data -m 0640 ripristino/config.php /var/www/html/snippet/config.php
+sudo systemctl start apache2 snippet-bot
+```
+
+Alla fine cancellare le due cartelle `ripristino`: contengono il diario in chiaro.
+Il file `.env` del bot non è nella copia.
 
 ### Passkey, HTTPS e accesso d'emergenza
 
@@ -299,6 +355,7 @@ snippet non conosce vengono segnalati e non importati.
 php tests/run.php                  # logica: DB temporaneo, nessun dato reale toccato
 python3 tests/test_http.py         # pagine e API su un'istanza temporanea (php -S)
 python3 tests/test_bot_offline.py  # il bot quando rete, webapp o Telegram non rispondono
+python3 tests/test_offsite.py      # copia cifrata e ripristino, con chiavi usa e getta
 BOT_API_URL=... INGEST_URL=... INGEST_TOKEN=... python3 tests/bot_harness.py   # contro un'istanza di prova
 ```
 

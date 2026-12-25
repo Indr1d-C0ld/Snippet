@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-25 (notte, 2) — Copia cifrata su un altro computer
+
+Seconda parte della quinta tappa. Webapp, bot e schema del database non cambiano:
+sul server non c'è niente da installare.
+
+### Nuovo
+- `bin/snippet_offsite.py`: dal computer che la conserva, preleva via SSH
+  database, allegati e `config.php` e li cifra con una chiave pubblica GnuPG.
+  Rotazione, verifica senza chiave, prova di ripristino, timer notturno e avvisi
+  sul desktop.
+
 ## 2026-12-25 (notte) — Accesso: passkey, codici di recupero, registro
 
 Prima parte della quinta tappa. Schema del database dalla versione 10 alla 11,
