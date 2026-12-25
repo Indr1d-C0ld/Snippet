@@ -224,6 +224,7 @@ With another web server, translate the rules in `deploy/htaccess.sample`. To che
 Search by meaning, semantic links, voice note transcription.
 
 ```bash
+sudo apt install ffmpeg curl git cmake g++ make python3-venv
 sudo bash ml/deploy/install-ml.sh      # downloads packages and models, builds whisper.cpp
 # then in config.php:  'ml_url' => 'http://127.0.0.1:8765', 'ml_token' => '<ML_TOKEN from /opt/snippet-ml/.env>'
 ```

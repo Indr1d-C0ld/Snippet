@@ -23,7 +23,21 @@ WHISPER_TAG="${WHISPER_TAG:-v1.9.5}"
 
 [ "$(id -u)" -eq 0 ] || { echo "Esegui con sudo."; exit 1; }
 [ -f "$SRC/snippet_ml.py" ] || { echo "sorgente non trovata: $SRC"; exit 1; }
-command -v ffmpeg >/dev/null || { echo "manca ffmpeg (apt install ffmpeg)"; exit 1; }
+# tutto quello che serve, detto subito: prima si scoprivano uno alla volta,
+# magari dopo aver gia' scaricato i modelli
+MISS=()
+for c in ffmpeg php curl; do command -v "$c" >/dev/null || MISS+=("$c"); done
+if [ -z "${VENV_FROM:-}" ] && [ ! -x "$OPT/venv/bin/python" ]; then
+  python3 -c 'import ensurepip' 2>/dev/null || MISS+=(python3-venv)
+fi
+if [ -z "${WHISPER_FROM:-}" ] && [ ! -x "$OPT/bin/whisper-cli" ]; then
+  for c in git cmake make g++; do command -v "$c" >/dev/null || MISS+=("$c"); done
+fi
+if [ ${#MISS[@]} -gt 0 ]; then
+  echo "manca: ${MISS[*]}"
+  echo "su Debian: sudo apt install ffmpeg curl git cmake g++ make python3-venv"
+  exit 1
+fi
 
 echo "== 1. Utente di servizio =="
 id "$SVCUSER" >/dev/null 2>&1 || useradd -r -s /usr/sbin/nologin -d "$OPT" "$SVCUSER"
@@ -75,7 +89,7 @@ if [ -n "${WHISPER_FROM:-}" ] && [ -x "$WHISPER_FROM" ]; then
   install -m 0755 "$WHISPER_FROM" "$OPT/bin/whisper-cli"; echo "   copiato da $WHISPER_FROM"
 elif [ ! -x "$OPT/bin/whisper-cli" ]; then
   B="$(mktemp -d)"
-  git clone -q --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp "$B/w"
+  git -c advice.detachedHead=false clone -q --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp "$B/w"
   cmake -S "$B/w" -B "$B/w/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
         -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF >/dev/null
   cmake --build "$B/w/build" -j "$(nproc)" --target whisper-cli >/dev/null

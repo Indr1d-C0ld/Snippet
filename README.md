@@ -258,6 +258,7 @@ Il database si crea da solo alla prima visita. Con PHP-FPM serve anche un file
 Ricerca per significato, correlazioni semantiche, trascrizione dei vocali.
 
 ```bash
+sudo apt install ffmpeg curl git cmake g++ make python3-venv
 sudo bash ml/deploy/install-ml.sh      # scarica pacchetti e modelli, compila whisper.cpp
 # poi in config.php:  'ml_url' => 'http://127.0.0.1:8765', 'ml_token' => '<ML_TOKEN di /opt/snippet-ml/.env>'
 ```

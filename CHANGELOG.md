@@ -18,6 +18,9 @@ migrare. Il bot non cambia.
 
 ### Cambiato
 - «Disconnetti tutti gli altri» e il cambio della password scollegano anche le app.
+- Servizio ML: lo script d'installazione elenca subito i programmi che mancano,
+  invece di fermarsi uno alla volta, e il README dice quali installare. Provato da
+  zero su Debian 13.
 
 ## 1.0.0 (2026-12-25) — Prima versione ufficiale
 
