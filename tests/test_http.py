@@ -417,6 +417,78 @@ class Ingest(unittest.TestCase):
         self.assertEqual(db("SELECT COUNT(*) FROM ingest_log WHERE tg_message_id = ? AND raw_json IS NOT NULL", p["message_id"]),
                          [(0,)], "eliminata la voce, il testo sparisce anche dal log dei tentativi")
 
+    def piece(self, group, text="", name="foto.png", **kw):
+        p = self.payload(text, [name] if name else []) | {"media_group_id": group, "file_uid": f"u{Ingest.mid}"} | kw
+        return p, [(name, PNG + name.encode())] if name else None
+
+    def entry(self, slug):
+        raw, eid = db("SELECT raw, id FROM entries WHERE slug = ?", slug)[0]
+        return raw, db("SELECT COUNT(*) FROM attachments WHERE entry_id = ?", eid)[0][0]
+
+    def edit(self, p, text, **kw):
+        return bot("tg_edit", chat_id=7, message_id=p["message_id"], text=text, **kw)
+
+    def test_album_in_una_voce(self):
+        a, b, c = self.piece("g1", name="1.png"), self.piece("g1", "In cima", "2.png"), self.piece("g1", "e al lago", "3.png")
+        slugs = {ingest(*x)[1]["slug"] for x in (a, b, c)}
+        self.assertEqual(len(slugs), 1)
+        slug = slugs.pop()
+        self.assertEqual(self.entry(slug), ("In cima\n\ne al lago", 3))
+        self.assertTrue(ingest(*b)[1]["duplicate"], "lo stesso pezzo due volte")
+        self.assertEqual(self.entry(slug)[1], 3)
+        self.assertNotEqual(ingest(*self.piece("g2"))[1]["slug"], slug)
+        for x in (a, b, c):
+            self.assertEqual(bot("by_tg", chat_id=7, message_id=x[0]["message_id"])["slug"], slug)
+        # ogni didascalia si modifica per conto suo
+        self.assertEqual(self.edit(b[0], "In vetta")["text"], "aggiornata")
+        self.assertEqual(self.edit(a[0], "Partenza")["text"], "aggiornata")
+        self.assertEqual(self.entry(slug)[0], "Partenza\n\nIn vetta\n\ne al lago")
+
+    def test_modifica_solo_il_suo_pezzo(self):
+        p = self.payload("Andato a coresa :: poi doccia")
+        slug = ingest(p)[1]["slug"]
+        reply = {"chat_id": 7, "message_id": p["message_id"] + 90000}
+        bot("append", ref=slug, text="e cena", **reply)
+        bot("tag_add", ref=slug, name="sport")
+        self.assertEqual(self.edit(p, "Andato a corsa :: poi doccia")["text"], "aggiornata")
+        self.assertEqual(self.edit(p, "Andato a corsa :: poi doccia")["text"], "uguale")
+        self.assertEqual(self.edit(reply, "e cena fuori")["text"], "aggiornata")
+        raw = self.entry(slug)[0]
+        self.assertTrue(raw.startswith("Andato a corsa :: poi doccia\n") and "\ne cena fuori\n" in raw and raw.endswith("#sport"), raw)
+        self.assertEqual(db("SELECT title FROM entries WHERE slug = ?", slug), [("Andato a corsa",)])
+        self.assertIn("modifica su Telegram", WEB("history.php?e=" + slug)[1])
+        self.assertEqual(db("SELECT COUNT(*) FROM ingest_log WHERE raw_json LIKE '%coresa%'"), [(0,)])
+
+    def test_modifica_in_conflitto(self):
+        p = self.payload("prima stesura")
+        slug = ingest(p)[1]["slug"]
+        bot("update", ref=slug, raw="riscritta nel web")
+        self.assertEqual(self.edit(p, "seconda stesura")["text"], "conflitto")
+        self.assertEqual(self.entry(slug)[0], "riscritta nel web")
+        self.assertEqual(self.edit(p, "seconda stesura", force=1)["text"], "aggiornata")
+        self.assertEqual(self.entry(slug)[0], "seconda stesura")
+
+    def test_modifica_e_cestino(self):
+        p = self.payload("da buttare")
+        slug = ingest(p)[1]["slug"]
+        tid = bot("delete", ref=slug)["trash_id"]
+        self.assertEqual(self.edit(p, "altro")["why"], "cestino")
+        bot("trash_restore", id=tid)
+        self.assertEqual(self.edit(p, "altro")["text"], "aggiornata")
+        self.assertEqual(bot("tg_edit", chat_id=7, message_id=1, text="x")["why"], "ignoto")
+
+    def test_didascalia_tolta_e_file_sostituito(self):
+        p, f = self.piece("", "didascalia")
+        slug = ingest(p, f)[1]["slug"]
+        self.assertFalse(self.edit(p, "", file_uid=p["file_uid"])["new_file"])
+        self.assertEqual(self.entry(slug), ("(allegato senza testo)", 1))
+        self.assertTrue(self.edit(p, "", file_uid="nuovo")["new_file"])
+        for dup in (None, True):
+            j = ingest(p | {"text": "", "edit": True, "file_uid": "nuovo"}, [("b.png", PNG)])[1]
+            self.assertEqual((j["slug"], j.get("duplicate")), (slug, dup))
+        self.assertEqual(self.entry(slug)[1], 2, "il vecchio resta")
+        self.assertFalse(self.edit(p, "", file_uid="nuovo")["new_file"])
+
     def raw_ingest(self, p, files):
         try:
             return ingest(p, files)

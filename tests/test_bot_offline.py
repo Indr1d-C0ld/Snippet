@@ -105,6 +105,9 @@ class Base(unittest.TestCase):
         self.now = time.time()
         b.time = type("T", (), {"sleep": lambda _, s: self.sleeps.append(s), "time": lambda _: self.now})()
         b.STATE.clear()
+        b.ALBUMS.clear()
+        b.LOCKED.clear()
+        b.HINTS.clear()
         self.dir = Path(tempfile.mkdtemp(dir=TMP))
         b.OUTBOX = b.Outbox(self.dir)
 
@@ -236,6 +239,176 @@ class Allegati(Base):
         b.handle({"message": message(text=None, location={"latitude": 1, "longitude": 2})})
         self.assertEqual(self.net.ingested, {})
         self.assertIn("non so ancora salvarlo", self.net.sent[-1])
+
+
+def photo(mid, caption=None, group="g", uid=None, **kw):
+    u = uid or f"u{mid}"
+    kw |= {"photo": [{"file_id": "f" + u, "file_unique_id": u}]} | ({"caption": caption} if caption else {})
+    return message(mid, None, **kw, **({"media_group_id": group} if group else {}))
+
+
+class Album(Base):
+    def feed(self, *msgs):
+        for m in msgs:
+            b.handle({"message": m})
+
+    def quiet(self):
+        self.now += 2
+        b.flush_albums()
+
+    def test_una_sola_risposta(self):
+        self.feed(photo(2), photo(1, "didascalia"), photo(3))
+        b.flush_albums()
+        self.assertEqual((self.net.ingested, len(self.on_disk())), ({}, 3), "aspetta gli altri pezzi, gia' al sicuro su disco")
+        self.quiet()
+        self.assertEqual([k[1] for k in self.net.ingested], [1, 2, 3], "nell'ordine in cui sono stati mandati")
+        self.assertEqual({p["media_group_id"] for p, _ in self.net.ingested.values()}, {"g"})
+        said = [t for t in self.net.sent if "salvato" in t]
+        self.assertTrue(len(said) == 1 and "album di 3" in said[0], said)
+        self.assertEqual((self.on_disk(), b.ALBUMS), ([], {}))
+
+    def test_attesa_breve_mentre_arriva(self):
+        seen = []
+        orig, b.tg = b.tg, lambda m, **p: seen.append(p.get("timeout")) or []
+        try:
+            b.poll(None, 0)
+            self.feed(photo(1))
+            b.poll(None, 0)
+        finally:
+            b.tg = orig
+        self.assertEqual(seen, [b.POLL_T, 1])
+
+    def test_riavvio_a_meta(self):
+        self.feed(photo(1), photo(2))
+        b.ALBUMS.clear()
+        b.OUTBOX = b.Outbox(self.dir)
+        b.OUTBOX.retry_due()
+        self.assertEqual(len(self.net.ingested), 2)
+        self.assertEqual(sum("salvato" in t for t in self.net.sent), 1)
+
+    def test_webapp_ferma_un_solo_avviso(self):
+        self.net.webapp = False
+        self.feed(photo(1), photo(2), photo(3))
+        self.quiet()
+        self.assertEqual([t for t in self.net.sent if "⏳" in t], [self.net.sent[-1]])
+        self.assertIn("3 elementi", self.net.sent[-1])
+        self.net.webapp = True
+        self.now += 60
+        b.OUTBOX.retry_due()
+        self.assertEqual((len(self.net.ingested), self.on_disk()), (3, []))
+        self.assertEqual(sum("✓ salvato" in t for t in self.net.sent), 1)
+
+    def test_bloccato_un_solo_avviso(self):
+        b.PIN = "1"
+        try:
+            self.feed(photo(1), photo(2), photo(3))
+        finally:
+            b.PIN = ""
+        self.assertEqual((len(self.net.sent), self.on_disk()), (1, []))
+
+
+class Modifiche(Base):
+    CARD = {"ok": True, "entry": {"slug": "s"}}
+
+    def setUp(self):
+        super().setUp()
+        self.calls, self.reply = [], {"text": "aggiornata"}
+        self.old = b.api, b.send_entry
+        b.api = lambda cmd, uid, **k: self.calls.append((cmd, k)) or (self.CARD | self.reply)
+        b.send_entry = lambda chat, d, mid=None: mid
+        b.CARD_MSGS.clear()
+
+    def tearDown(self):
+        b.api, b.send_entry = self.old
+        b.PIN = ""
+        b.AUTH.clear()
+        super().tearDown()
+
+    def edits(self):
+        return [k["text"] for c, k in self.calls if c == "tg_edit"]
+
+    def test_aggiorna(self):
+        b.handle({"edited_message": message(text="corretto")})
+        self.assertEqual((self.edits(), self.on_disk()), (["corretto"], []))
+        self.assertIn("voce aggiornata", self.net.sent[-1])
+
+    def test_niente_di_nuovo_non_si_dice(self):
+        self.reply = {"text": "uguale"}
+        b.handle({"edited_message": message()})
+        b.handle({"edited_message": message(text=None, location={"latitude": 1, "longitude": 2})})
+        self.assertEqual((self.net.sent, len(self.edits())), ([], 1))
+
+    def test_estraneo(self):
+        b.handle({"edited_message": message() | {"from": {"id": 8}}})
+        self.assertEqual(self.calls, [])
+
+    def test_prima_che_sia_salvato(self):
+        self.net.webapp = False
+        b.handle({"message": message(text="vechio")})
+        b.handle({"edited_message": message(text="vecchio")})
+        self.net.webapp = True
+        b.OUTBOX = b.Outbox(self.dir)
+        b.OUTBOX.retry_due()
+        self.assertEqual((self.net.ingested[(7, 1)][0]["text"], self.edits()), ("vecchio", []))
+
+    def test_mentre_lo_si_salva(self):
+        key = b.OUTBOX.add(message(text="vechio"), 7)
+        b.OUTBOX.busy.add(key)
+        b.handle({"edited_message": message(text="vecchio")})
+        self.assertEqual((self.edits(), self.net.sent), ([], []), "prima la voce, poi la modifica")
+        b.OUTBOX.busy.clear()
+        b.OUTBOX.run(key)
+        self.now += 20
+        b.OUTBOX.retry_due()
+        self.assertEqual((self.edits(), self.on_disk()), (["vecchio"], []))
+
+    def test_webapp_ferma_vale_l_ultima(self):
+        self.reply = {"ok": False, "down": True}
+        b.handle({"edited_message": message(text="uno")})
+        self.assertIn("La modifica è al sicuro", self.net.sent[-1])
+        b.handle({"edited_message": message(text="due")})
+        self.reply = {"text": "aggiornata"}
+        self.calls.clear()
+        b.OUTBOX = b.Outbox(self.dir)
+        b.OUTBOX.retry_due()
+        self.assertEqual((self.edits(), self.on_disk()), (["due"], []))
+
+    def test_bloccato_aspetta_il_pin(self):
+        b.PIN = "42"
+        b.handle({"edited_message": message(text="segreto")})
+        b.OUTBOX.retry_due()
+        self.assertEqual((self.edits(), self.on_disk()), ([], ["7_1_m.json"]))
+        self.assertTrue(len(self.net.sent) == 1 and "segreto" not in self.net.sent[0])
+        b.handle({"message": message(2, "42")})
+        self.assertEqual((self.edits(), self.on_disk()), (["segreto"], []))
+
+    def test_conflitto(self):
+        self.reply = {"text": "conflitto"}
+        b.handle({"edited_message": message(text="nuovo")})
+        self.assertIn("Non ho cambiato niente", self.net.sent[-1])
+        tok = next(k for k, v in b.HINTS.items() if v["kind"] == "edit")
+        self.reply = {"text": "aggiornata"}
+        b.handle({"callback_query": {"id": "c", "from": {"id": 7}, "data": "me:" + tok, "message": {"message_id": 3, "chat": {"id": 7}}}})
+        self.assertEqual(self.calls[-1][1]["force"], 1)
+
+    def test_allegato_sostituito(self):
+        self.reply = {"text": "uguale", "new_file": True}
+        self.net.files = False
+        b.handle({"edited_message": photo(1, group=None, uid="nuovo")})
+        self.assertEqual(len(self.on_disk()), 1, "si riprova")
+        self.net.files = True
+        self.now += 60
+        b.OUTBOX.retry_due()
+        p, files = self.net.ingested[(7, 1)]
+        self.assertEqual((p["edit"], p["file_uid"], files["file0"][1]), (True, "nuovo", b"contenuto"))
+        self.assertIn("insieme al precedente", self.net.sent[-1])
+
+    def test_messaggio_che_non_e_una_voce(self):
+        self.reply = {"ok": False, "why": "ignoto"}
+        b.handle({"edited_message": message(text="/search x")})
+        self.assertEqual(self.net.sent, [])
+        b.handle({"edited_message": message(text="mah")})
+        self.assertIn("non è una voce", self.net.sent[-1])
 
 
 class Rete(Base):

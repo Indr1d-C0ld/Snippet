@@ -801,7 +801,7 @@ const ENTRY_PLACEHOLDER = '(allegato senza testo)';
  * di un pensiero), con una riga che data l'aggiunta. Se la voce era solo un
  * segnaposto d'allegato, il testo lo sostituisce.
  */
-function entry_append(SQLite3 $db, int $id, string $text, string $editor): array {
+function entry_append(SQLite3 $db, int $id, string $text, string $editor, ?callable $after = null): array {
   $text = trim($text);
   if ($text === '') throw new RuntimeException('Testo vuoto.');
   $raw = (string)$db->querySingle('SELECT raw FROM entries WHERE id = ' . $id);
@@ -811,7 +811,7 @@ function entry_append(SQLite3 $db, int $id, string $text, string $editor): array
     $stamp = (new DateTime('now', tzobj()))->format('d/m/Y H:i');
     $new = rtrim($raw) . "\n\n_(aggiunto il $stamp)_\n" . $text;
   }
-  return entry_update($db, $id, $new, $editor, ['reason' => 'aggiunta']);
+  return entry_update($db, $id, $new, $editor, ['reason' => 'aggiunta'] + ($after ? ['after' => $after] : []));
 }
 
 /**

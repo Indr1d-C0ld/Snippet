@@ -7,10 +7,15 @@ declare(strict_types=1);
  * POST, solo da IP ammesso + `Authorization: Bearer <ingest_token>`.
  * Corpo:
  *   - application/json: { text, from_id, chat_id, message_id, update_id,
- *                         date (unix), source?, attachments? }
+ *                         date (unix), source?, attachments?,
+ *                         media_group_id?, file_uid?, edit? }
  *   - multipart/form-data: campo `payload` = stesso JSON, piu' file `file0`,
  *     `file1`, ... nell'ordine dell'array `attachments` del payload
  *     (ogni voce: {kind, orig_name, mime, tg_file_id}).
+ *
+ * I messaggi con lo stesso media_group_id (album) finiscono nella stessa voce,
+ * in qualunque ordine e momento arrivino. Con edit = true il file si aggiunge
+ * alla voce di quel messaggio, che in chat ha cambiato allegato.
  *
  * Tutta la pipeline (direttive, keyword, tag, correlazioni) e' quella
  * condivisa in lib_nlp.php via entry_save().
@@ -19,6 +24,7 @@ declare(strict_types=1);
 require __DIR__ . '/_guard.php';
 require __DIR__ . '/../lib_nlp.php';
 require __DIR__ . '/../lib_files.php';
+require __DIR__ . '/../lib_tg.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
   api_json(['ok' => false, 'error' => 'POST richiesto'], 405);
@@ -43,6 +49,10 @@ $date_ux = isset($payload['date']) ? (int)$payload['date'] : 0;
 $source  = (string)($payload['source'] ?? 'telegram');
 if (!in_array($source, ['telegram', 'web', 'import'], true)) $source = 'telegram';
 $atts_meta = is_array($payload['attachments'] ?? null) ? array_values($payload['attachments']) : [];
+$group = $chat_id !== null && $msg_id !== null && is_scalar($payload['media_group_id'] ?? null)
+  ? substr((string)$payload['media_group_id'], 0, 64) : '';
+$tg = $chat_id !== null && $msg_id !== null
+  ? ['chat_id' => $chat_id, 'message_id' => $msg_id, 'group_id' => $group, 'file_uid' => (string)($payload['file_uid'] ?? '')] : null;
 
 $db = db_rw();
 
@@ -81,16 +91,18 @@ if ($username === null) {
 }
 
 /* ---- idempotenza sul messaggio Telegram ---- */
-if ($chat_id !== null && $msg_id !== null) {
-  $st = $db->prepare('SELECT id, slug FROM entries WHERE tg_chat_id = :c AND tg_message_id = :m');
-  $st->bindValue(':c', $chat_id, SQLITE3_INTEGER);
-  $st->bindValue(':m', $msg_id, SQLITE3_INTEGER);
-  $ex = $st->execute()->fetchArray(SQLITE3_ASSOC);
-  if ($ex) {
-    ingest_status($db, $log_id, 'duplicate', (int)$ex['id']);
+$edit = !empty($payload['edit']);
+$ex = $tg ? tg_lookup($db, $chat_id, $msg_id) : null;
+if ($edit && !$ex) {
+  ingest_status($db, $log_id, 'edit: nessuna voce');
+  api_json(['ok' => false, 'error' => 'nessuna voce per quel messaggio'], 400);
+}
+if ($ex) {
+  if (!$edit || $tg['file_uid'] === (string)$ex['file_uid']) {
+    ingest_status($db, $log_id, 'duplicate', (int)$ex['entry_id']);
     api_json([
       'ok' => true, 'duplicate' => true,
-      'id' => (int)$ex['id'], 'slug' => (string)$ex['slug'],
+      'id' => (int)$ex['entry_id'], 'slug' => (string)$ex['slug'],
       'url' => 'entry.php?e=' . rawurlencode((string)$ex['slug']),
     ]);
   }
@@ -101,7 +113,6 @@ if ($text === '' && !$has_files) {
   ingest_status($db, $log_id, 'empty');
   api_json(['ok' => false, 'error' => 'messaggio vuoto'], 400);
 }
-if ($text === '') $text = ENTRY_PLACEHOLDER;
 
 $created = $date_ux > 0 ? gmdate('Y-m-d H:i:s', $date_ux) : now_utc();
 
@@ -128,17 +139,33 @@ function ingest_files(array $meta): array {
 
 try {
   $atts = [];
-  $res = entry_save($db, [
-    'raw'           => $text,
+  $join = $edit ? (int)$ex['entry_id'] : ($tg ? tg_album($db, $chat_id, $group) : null);
+  if ($join !== null) {
+    // un altro pezzo di una voce che c'e' gia'
+    $store = static function () use ($db, $join, $edit, $ex, $tg, $text, $atts_meta, &$atts): void {
+      $atts = files_store($db, $join, ingest_files($atts_meta));
+      if (!$edit) tg_remember($db, $join, $tg, $text);
+      elseif ($atts) tg_file_set($db, (int)$ex['id'], $tg['file_uid']);
+    };
+    if ($text !== '' && !$edit) {
+      $raw = (string)$db->querySingle('SELECT raw FROM entries WHERE id = ' . $join);
+      $res = entry_update($db, $join, tg_join($raw, tg_text($text)), $username, ['reason' => 'album', 'after' => $store]);
+    } else {
+      db_tx($db, $store);
+      $res = ['id' => $join, 'slug' => (string)$db->querySingle('SELECT slug FROM entries WHERE id = ' . $join)];
+    }
+  } else $res = entry_save($db, [
+    'raw'           => $text !== '' ? tg_text($text) : ENTRY_PLACEHOLDER,
     'author'        => $username,
     'source'        => $source,
     'created_at'    => $created,
     'tg_chat_id'    => $chat_id,
     'tg_message_id' => $msg_id,
     'tg_from_id'    => $from_id,
-  ], static function (int $eid) use ($db, $atts_meta, &$atts): void {
+  ], static function (int $eid) use ($db, $atts_meta, $tg, $text, &$atts): void {
     // nella stessa transazione della voce: o entrambi o nessuno dei due
     $atts = files_store($db, $eid, ingest_files($atts_meta));
+    if ($tg) tg_remember($db, $eid, $tg, $text);
   });
 
   ingest_status($db, $log_id, 'ok', $res['id']);

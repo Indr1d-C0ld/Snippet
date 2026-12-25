@@ -22,8 +22,13 @@ group('core: migrazioni', function () {
   $db->exec((string)file_get_contents(schema_path()));
   $db->exec('DROP TABLE login_throttle; PRAGMA user_version = 0;');
   $db->exec("INSERT INTO entries(slug, body, raw, author) VALUES('2026-09-01-1', 'vecchia', 'vecchia', 'admin')");
+  // messaggi Telegram di prima della migrazione 9: uno modificato poi, un vocale trascritto
+  $db->exec("INSERT INTO entries(id, slug, body, raw, author, tg_chat_id, tg_message_id) VALUES
+    (2, '2026-09-01-2', 'com''era', 'com''era', 'admin', 7, 20), (3, '2026-09-01-3', 'parlato', 'parlato', 'admin', 7, 21)");
+  $db->exec("INSERT INTO attachments(entry_id, kind, path) VALUES(3, 'voice', '3/a.ogg')");
   eq(db_migrate($db), $v, 'DB storico migrato fino all\'ultima versione');
-  eq((int)$db->querySingle('SELECT COUNT(*) FROM entries'), 1, 'i dati esistenti restano');
+  eq((string)$db->querySingle('SELECT text_hash FROM tg_messages WHERE message_id = 20'), hash('sha256', "com'era"), 'impronta dei messaggi gia\' arrivati');
+  eq((int)$db->querySingle('SELECT COUNT(*) FROM entries'), 3, 'i dati esistenti restano');
   check((int)$db->querySingle("SELECT COUNT(*) FROM pragma_table_info('entries') WHERE name='cluster'") === 1,
         'colonna entries.cluster aggiunta');
 });
@@ -73,4 +78,16 @@ group('core: ciclo di vita voce', function () {
   eq($r['files'], 1, 'eliminazione: allegato contato');
   check(is_file(cfg()['attachments_dir'] . "/$b/f.txt"), 'eliminazione: il file resta finche\' la voce e\' nel cestino');
   eq($db->querySingle("SELECT raw_json FROM ingest_log WHERE entry_id=$b"), null, 'eliminazione: testo grezzo purgato dal log');
+});
+
+group('telegram: ritrovare il testo di un messaggio', function () {
+  require_once dirname(__DIR__) . '/webapp/lib_tg.php';
+  $f = static fn(string $raw, string $t) => tg_find($raw, hash('sha256', $t), strlen($t));
+  eq($f('ciao', 'ciao'), 0, 'tutto il testo');
+  eq($f("# Titolo\n\nperché no\n\n🎙 altro", 'perché no'), 10, 'fra titolo e trascrizione');
+  eq($f("ciao #a #b", 'ciao'), 0, 'con tag aggiunti in fondo alla riga');
+  eq($f('ciaone', 'ciao'), null, 'non a meta\' di una parola');
+  eq($f('ciao bello', 'ciao'), null, 'non a meta\' di una riga');
+  eq($f("a\nb\nc", "b\nc"), 2, 'su piu\' righe');
+  eq($f('ciao', ''), null, 'messaggio senza testo');
 });

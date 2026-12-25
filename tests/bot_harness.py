@@ -183,6 +183,35 @@ def scen_down():
     check(sum("era fermo" in str(i) for i in d.get("items", [])) >= 1, "e si trova con la ricerca")
 
 
+def scen_album():
+    print("\n\033[1malbum e modifiche in chat\033[0m")
+    unlock(); LOG.clear()
+    gid = str(time.time())
+    ms = [msg(media_group_id=gid, photo=[{"file_id": f"p{i}", "file_unique_id": f"{gid}{i}"}], **({"caption": "Gita al lagho"} if i == 0 else {}))
+          for i in range(3)]
+    for m in ms:
+        b.handle({"message": m})
+    time.sleep(b.ALBUM_T + .1)
+    b.flush_albums()
+    slug = b.CARD_MSGS[max(b.CARD_MSGS)]
+    check(sum("✓ salvato" in t for t in texts()) == 1 and any("album di 3" in t for t in texts()), "tre foto, una voce e una risposta")
+    LOG.clear()
+    b.handle({"edited_message": ms[0] | {"caption": "Gita al lago"}})
+    check(any(m == "editMessageText" and "Gita al lago" in p["text"] for m, p in LOG), "la didascalia corretta aggiorna la scheda in chat")
+    b.handle({"message": msg("Acqua gelida", reply_to={"message_id": ms[2]["message_id"], "from": {"is_bot": False}})})
+    extra = b.STATE[UID]["reply"]["msg"]
+    b.handle(cb("rp:a"))
+    b.handle({"edited_message": extra | {"text": "Acqua gelata"}})
+    raw = b.api("entry", UID, ref=slug)["entry"]["raw"]
+    check(raw.startswith("Gita al lago\n") and raw.endswith("Acqua gelata"), "risposta a una foto dell'album, poi corretta")
+    b.api("update", UID, ref=slug, raw="Riscritta altrove")
+    LOG.clear()
+    b.handle({"edited_message": ms[0] | {"caption": "Gita al mare"}})
+    check(any("Non ho cambiato niente" in t for t in texts()), "voce riscritta altrove: chiede")
+    b.handle(cb(next(k["callback_data"] for row in last_kb() for k in row if k.get("callback_data", "").startswith("me:"))))
+    check(b.api("entry", UID, ref=slug)["entry"]["raw"] == "Gita al mare", "e sostituisce solo se lo si vuole")
+
+
 def scen_commands():
     print("\n\033[1mcomandi nuovi\033[0m")
     unlock()
@@ -246,7 +275,7 @@ def scen_voice():
 
 
 if __name__ == "__main__":
-    want = sys.argv[1:] or ["gate", "capture", "trash", "down", "commands", "scheduler", "voice"]
+    want = sys.argv[1:] or ["gate", "capture", "trash", "album", "down", "commands", "scheduler", "voice"]
     for w in want:
         globals()["scen_" + w]()
     print(f"\n{PASS} superati, {FAIL} falliti")

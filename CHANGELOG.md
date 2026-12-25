@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-25 (pomeriggio) — Telegram: album e modifiche
+
+Seconda parte della terza tappa. Schema del database dalla versione 8 alla 9,
+con la solita copia prima di migrare. **Aggiornare prima la webapp, poi il bot.**
+
+### Nuovo
+- **Album in un'unica voce**: Telegram manda un messaggio per ogni file; il bot
+  li raccoglie, risponde una volta sola e la webapp li riunisce, anche se un
+  pezzo arriva più tardi o dopo un riavvio.
+- **Modifiche ai messaggi riportate nel diario** (`lib_tg.php`, comando
+  `tg_edit`): cambia solo il testo di quel messaggio, anche quello aggiunto
+  rispondendo a una scheda; la scheda in chat si aggiorna sul posto. Se la voce
+  è stata riscritta altrove il bot chiede. Un allegato sostituito in chat si
+  aggiunge, il precedente resta.
+- Le modifiche aspettano come i messaggi: a webapp ferma, dopo un riavvio, e
+  finché il bot è bloccato dal PIN.
+- Rispondere a una qualsiasi foto di un album riconosce la sua voce.
+
+### Cambiato
+- Tabella `tg_messages`: messaggi di ogni voce. Del testo tiene solo
+  l'impronta, così ciò che si toglie da una voce non resta copiato altrove.
+- Un messaggio corretto prima di essere salvato si salva già corretto.
+
 ## 2026-12-25 — Scrivere con tutto: allegati, voce, condivisione
 
 Prima parte della terza tappa. Nessuna modifica allo schema del database.

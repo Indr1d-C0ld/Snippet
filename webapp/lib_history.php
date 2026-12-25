@@ -122,7 +122,7 @@ function trash_days(): int {
 }
 
 /** Tabelle figlie conservate insieme alla voce. */
-const TRASH_TABLES = ['notes', 'attachments', 'link_previews', 'entry_revisions'];
+const TRASH_TABLES = ['notes', 'attachments', 'link_previews', 'entry_revisions', 'tg_messages'];
 
 /**
  * Elimina una voce: la sposta nel cestino con note, allegati, fonti e
@@ -200,7 +200,13 @@ function trash_restore(SQLite3 $db, int $trash_id): array {
     $e['cluster'] = null;
 
     trash_insert($db, 'entries', $e);
-    foreach (TRASH_TABLES as $t) foreach ($data[$t] ?? [] as $row) trash_insert($db, $t, $row);
+    foreach (TRASH_TABLES as $t) {
+      foreach ($data[$t] ?? [] as $row) {
+        if ($t === 'tg_messages' && $db->querySingle('SELECT 1 FROM tg_messages WHERE chat_id = ' . (int)$row['chat_id']
+            . ' AND message_id = ' . (int)$row['message_id'])) continue;
+        trash_insert($db, $t, $row);
+      }
+    }
 
     $d = nlp_parse_directives((string)$e['raw']);
     entry_reindex($db, $id, (string)$e['body'], $d['tags'], $d['mentions'], !$d['nolink'], ['vec' => $vec]);

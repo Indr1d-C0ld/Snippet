@@ -107,3 +107,19 @@ function repair_v8(SQLite3 $db): void {
     $db->exec('UPDATE ingest_log SET raw_json = NULL WHERE id = ' . (int)$x['id']);
   }
 }
+
+/** Migrazione 9: i messaggi delle voci gia' arrivate da Telegram, col testo che avevano. */
+function fill_v9(SQLite3 $db): void {
+  $rows = [];
+  $r = $db->query("SELECT e.id, e.tg_chat_id, e.tg_message_id,
+      COALESCE((SELECT v.raw FROM entry_revisions v WHERE v.entry_id = e.id ORDER BY v.id LIMIT 1), e.raw) AS raw,
+      (SELECT a.transcript FROM attachments a WHERE a.entry_id = e.id AND a.transcript IS NOT NULL ORDER BY a.id LIMIT 1) AS transcript
+    FROM entries e WHERE e.tg_chat_id IS NOT NULL AND e.tg_message_id IS NOT NULL");
+  while ($r && ($x = $r->fetchArray(SQLITE3_ASSOC))) $rows[] = $x;
+  foreach ($rows as $x) {
+    $raw = tg_text((string)$x['raw']);
+    // un vocale senza didascalia: il testo e' la trascrizione, non il messaggio
+    if ($raw === ENTRY_PLACEHOLDER || $raw === tg_text((string)$x['transcript'])) $raw = '';
+    tg_remember($db, (int)$x['id'], ['chat_id' => $x['tg_chat_id'], 'message_id' => $x['tg_message_id']], $raw);
+  }
+}

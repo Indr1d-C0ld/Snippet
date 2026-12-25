@@ -176,4 +176,27 @@ return [
     require_once __DIR__ . '/lib_repair.php';
     repair_v8($db);
   },
+
+  // 9 - messaggi Telegram di ogni voce: un album ne ha piu' d'uno, e una
+  //     modifica in chat deve ritrovare il suo pezzo di testo (lib_tg.php).
+  9 => static function (SQLite3 $db): void {
+    require_once __DIR__ . '/lib_tg.php';
+    require_once __DIR__ . '/lib_repair.php';
+    $db->exec("
+      CREATE TABLE IF NOT EXISTS tg_messages (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        entry_id   INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+        chat_id    INTEGER NOT NULL,
+        message_id INTEGER NOT NULL,
+        group_id   TEXT,                       -- media_group_id dell'album
+        file_uid   TEXT,                       -- file_unique_id dell'allegato
+        text_hash  TEXT NOT NULL DEFAULT '',   -- SHA-256 del testo arrivato
+        text_len   INTEGER NOT NULL DEFAULT 0, -- in byte
+        UNIQUE(chat_id, message_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_tg_entry ON tg_messages(entry_id);
+      CREATE INDEX IF NOT EXISTS idx_tg_group ON tg_messages(chat_id, group_id) WHERE group_id IS NOT NULL;
+    ");
+    fill_v9($db);
+  },
 ];

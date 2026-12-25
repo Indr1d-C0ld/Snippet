@@ -33,6 +33,10 @@ Nessun messaggio si perde: ognuno viene scritto su disco prima di essere
 inviato alla webapp e cancellato solo quando la voce e' salvata. Se la webapp,
 la rete o Telegram non rispondono, il bot riprova da solo con pause crescenti,
 anche dopo un riavvio.
+
+Un album arriva da Telegram come tanti messaggi: qui si raccolgono e diventano
+una voce sola. Una modifica fatta in chat a un messaggio gia' salvato viene
+riportata nella sua voce.
 """
 
 import os
@@ -44,6 +48,7 @@ import json
 import logging
 import threading
 import itertools
+from contextlib import nullcontext
 from pathlib import Path
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -68,16 +73,19 @@ if not BOT_TOKEN or not INGEST_TOKEN:
 
 TG = "https://api.telegram.org/bot" + BOT_TOKEN
 HTTP_T, UPLOAD_T, POLL_T = 30, 120, 25
+ALBUM_T = 1.5                # silenzio (s) dopo il quale un album si considera completo
 TRANSCRIBE_T = 1800          # un vocale lungo su CPU lenta puo' richiedere minuti
 
 logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
 log = logging.getLogger("snippet-bot")
 
 STATE: dict = {}        # chat_id -> {"await": str, ...}
+LOCKED: dict = {}       # chat_id -> album rifiutato perche' il bot era bloccato
 CARD_MSGS: dict = {}    # message_id -> slug  (schede di una voce: rispondere = aggiungere)
 CONTENT_MSGS: set = set()   # altri messaggi con contenuto del diario (liste, digest...): /lock li cancella
 AUTH: dict = {}         # chat_id -> epoch dello sblocco (finestra fissa PIN_TTL)
 PIN_FAIL: dict = {}     # chat_id -> [tentativi_falliti, blocco_fino_a_epoch]
+ALBUMS: dict = {}       # (chat_id, media_group_id) -> epoch dell'ultimo pezzo arrivato
 QUEUE: dict = {}        # chat_id -> [callable]: contenuti in attesa dello sblocco
 HINTS: dict = {}        # token -> dict: bottoni dei suggerimenti (persone/tag)
 _TOK = itertools.count(1)
@@ -177,7 +185,9 @@ HELP = (
     "<b>Formattazione</b>: <code>*corsivo*</code> · <code>**grassetto**</code> · "
     "righe che iniziano con <code>- </code> diventano elenchi\n\n"
     "<b>Rispondi a una scheda</b> (o al tuo messaggio originale) per aggiungere "
-    "testo a quella voce, o una nota.\n\n"
+    "testo a quella voce, o una nota.\n"
+    "<b>Modifica un tuo messaggio</b> e la voce si aggiorna. Un album diventa una "
+    "voce sola.\n\n"
     "<b>Comandi</b>\n"
     "/last [n] — ultime voci\n"
     "/search &lt;testo&gt; — ricerca per parole (anche /s). Filtri: "
@@ -539,7 +549,8 @@ class Outbox:
     """Messaggi ricevuti e non ancora diventati voci. Ognuno e' un file JSON,
     scritto prima del primo tentativo e cancellato quando la voce e' salvata:
     ne' un errore ne' un riavvio lo fanno sparire. L'invio e' ripetibile, la
-    webapp riconosce lo stesso messaggio (chat + numero) e non lo duplica."""
+    webapp riconosce lo stesso messaggio (chat + numero) e non lo duplica.
+    Allo stesso modo aspettano le modifiche fatte in chat (chiave con "_m")."""
 
     GIVE_UP = 7 * 86400        # dopo una settimana si smette e lo si dice
 
@@ -548,6 +559,7 @@ class Outbox:
         self.items = {}         # chiave -> dict
         self.busy = set()
         self.lock = threading.Lock()
+        self.album_lock = threading.Lock()     # due pezzi di un album insieme farebbero due voci
         if folder is None:
             log.warning("nessuna cartella scrivibile: i messaggi in attesa restano solo in memoria "
                         "(imposta StateDirectory= nell'unita' systemd o SNIPPET_STATE_DIR)")
@@ -568,56 +580,106 @@ class Outbox:
             os.fsync(f.fileno())
         os.replace(tmp, self.dir / (key + ".json"))
 
-    def add(self, msg, uid):
-        key = f"{msg['chat']['id']}_{msg['message_id']}"
+    def _save(self, key):
+        try:
+            self._write(key)
+        except OSError as e:
+            log.error("messaggio non scritto su disco: %s", e)
+
+    def add(self, msg, uid, edit=False, wait=0):
+        """wait = secondi prima che ci pensi il giro dei tentativi, se nessuno lo consegna."""
+        key = f"{msg['chat']['id']}_{msg['message_id']}" + ("_m" if edit else "")
         with self.lock:
-            if key not in self.items:
-                self.items[key] = {"msg": msg, "uid": uid, "since": time.time(), "tries": 0, "next": 0, "told": False}
-                try:
-                    self._write(key)
-                except OSError as e:
-                    log.error("messaggio non scritto su disco: %s", e)
+            # di piu' modifiche dello stesso messaggio conta l'ultima
+            if edit or key not in self.items:
+                self.items[key] = {"msg": msg, "uid": uid, "edit": edit, "since": time.time(),
+                                   "tries": 0, "next": time.time() + wait if wait else 0, "told": False}
+                self._save(key)
         return key
 
-    def run(self, key):
-        """Un tentativo di consegna. Le eccezioni non toccano il messaggio."""
+    def amend(self, msg):
+        """Modificato in chat prima di essere salvato: si salvera' la versione nuova."""
+        key = f"{msg['chat']['id']}_{msg['message_id']}"
         with self.lock:
-            it = self.items.get(key)
-            if it is None or key in self.busy:
-                return
-            self.busy.add(key)
-        try:
-            done = deliver_message(it)
-        except Exception:  # noqa: BLE001
-            log.exception("consegna di %s", key)
-            done = False
+            if key not in self.items or key in self.busy:
+                return False
+            self.items[key]["msg"] = msg
+            self._save(key)
+            return True
+
+    def waiting(self, msg):
         with self.lock:
-            self.busy.discard(key)
-            if done:
-                self.items.pop(key, None)
-                if self.dir is not None:
-                    (self.dir / (key + ".json")).unlink(missing_ok=True)
-                return
-            it["tries"] += 1
-            it["next"] = time.time() + min(900, 15 * 2 ** min(it["tries"] - 1, 6))
-            first, it["told"] = not it["told"], True
-            expired = time.time() - it["since"] > self.GIVE_UP
-            if expired:
-                self.items.pop(key, None)
-                if self.dir is not None:
-                    self._park(key, it)
-            else:
-                try:
-                    self._write(key)
-                except OSError as e:
-                    log.error("messaggio non scritto su disco: %s", e)
-        chat_id, mid = it["msg"]["chat"]["id"], it["msg"]["message_id"]
-        if expired:
-            send(chat_id, "⚠️ Dopo una settimana di tentativi non sono riuscito a salvare questo messaggio. "
-                          "Rimandamelo quando snippet funziona.", reply_to=mid)
-        elif first:
-            send(chat_id, "⏳ Ora non riesco a salvarlo. Il messaggio è al sicuro: "
-                          "riprovo da solo e ti avviso quando è fatto.", reply_to=mid)
+            return f"{msg['chat']['id']}_{msg['message_id']}" in self.items
+
+    def album(self, group):
+        """Chiavi dei pezzi di un album, nell'ordine in cui sono stati mandati."""
+        with self.lock:
+            ks = [k for k, v in self.items.items() if not v.get("edit") and album_of(v["msg"]) == group]
+            return sorted(ks, key=lambda k: self.items[k]["msg"]["message_id"])
+
+    def run(self, *keys):
+        """Un tentativo di consegna; piu' chiavi = i pezzi di un album, con una
+        sola risposta in chat. Le eccezioni non toccano i messaggi."""
+        with self.album_lock if len(keys) > 1 or "media_group_id" in self._peek(keys) else nullcontext():
+            self._run(keys)
+
+    def _peek(self, keys):
+        with self.lock:
+            return (self.items.get(keys[0]) or {}).get("msg") or {} if keys else {}
+
+    def _run(self, keys):
+        with self.lock:
+            batch = [(k, self.items[k]) for k in keys if k in self.items and k not in self.busy]
+            self.busy.update(k for k, _ in batch)
+        saved, late, lost = [], [], []
+        for key, it in batch:
+            try:
+                done = deliver_edit(it) if it.get("edit") else deliver_message(it, saved)
+            except Exception:  # noqa: BLE001
+                log.exception("consegna di %s", key)
+                done = False
+            with self.lock:
+                self.busy.discard(key)
+                if self.items.get(key) is not it:       # intanto e' arrivata una modifica piu' recente
+                    continue
+                if done:
+                    self.items.pop(key)
+                    if self.dir is not None:
+                        (self.dir / (key + ".json")).unlink(missing_ok=True)
+                    continue
+                if done is None:                        # non e' un errore: tocca prima ad altro
+                    it["next"] = time.time() + 10
+                    continue
+                it["tries"] += 1
+                it["next"] = time.time() + min(900, 15 * 2 ** min(it["tries"] - 1, 6))
+                if time.time() - it["since"] > self.GIVE_UP:
+                    lost.append(it)
+                    self.items.pop(key)
+                    if self.dir is not None:
+                        self._park(key, it)
+                else:
+                    if not it["told"]:
+                        late.append(it)
+                    it["told"] = True
+                    self._save(key)
+        if saved:
+            after_save(saved)
+        for its, one, many in (
+                (lost, "⚠️ Dopo una settimana di tentativi non sono riuscito a salvare questo messaggio. "
+                       "Rimandamelo quando snippet funziona.",
+                 "⚠️ Dopo una settimana di tentativi non sono riuscito a salvare {n} elementi di questo album. "
+                 "Rimandameli quando snippet funziona."),
+                (late, "⏳ Ora non riesco a salvarlo. Il messaggio è al sicuro: "
+                       "riprovo da solo e ti avviso quando è fatto.",
+                 "⏳ Ora non riesco a salvare {n} elementi dell'album. Sono al sicuro: "
+                 "riprovo da solo e ti avviso quando è fatto.")):
+            if its:
+                m = its[0]["msg"]
+                if its[0].get("edit"):
+                    one = one.replace("salvare questo messaggio", "riportare questa modifica nel diario") \
+                             .replace("Rimandamelo", "Rifalla").replace("salvarlo. Il messaggio è al sicuro",
+                                                                        "aggiornare la voce. La modifica è al sicuro")
+                send(m["chat"]["id"], one if len(its) == 1 else many.format(n=len(its)), reply_to=m["message_id"])
 
     def _park(self, key, it):
         """Mai cancellare: il file resta, con un altro nome."""
@@ -630,9 +692,18 @@ class Outbox:
     def retry_due(self):
         now = time.time()
         with self.lock:
-            due = [k for k, v in self.items.items() if v["next"] <= now and k not in self.busy]
-        for k in due:
-            self.run(k)
+            due = [(k, v) for k, v in self.items.items() if v["next"] <= now and k not in self.busy]
+        done = set()
+        for k, v in due:
+            if v.get("edit"):
+                if gate_ok(v["msg"]["chat"]["id"]):     # a bot bloccato il diario non si modifica
+                    self.run(k)
+            elif album_of(v["msg"]):
+                if album_of(v["msg"]) not in done:
+                    done.add(album_of(v["msg"]))
+                    self.run(*self.album(album_of(v["msg"])))
+            else:
+                self.run(k)
 
     def worker(self):
         while True:
@@ -648,10 +719,48 @@ OUTBOX = None
 
 def capture(msg, uid):
     """Un messaggio diventa una voce: prima al sicuro su disco, poi l'invio."""
+    if album_of(msg):
+        # gli altri pezzi stanno arrivando: ci pensa flush_albums() (o, se il
+        # bot si ferma adesso, il giro dei tentativi)
+        outbox().add(msg, uid, wait=10)
+        ALBUMS[album_of(msg)] = time.time()
+        return
+    outbox().run(outbox().add(msg, uid))
+
+
+def outbox():
     global OUTBOX
     if OUTBOX is None:
         OUTBOX = Outbox(state_dir())
-    OUTBOX.run(OUTBOX.add(msg, uid))
+    return OUTBOX
+
+
+def album_of(msg):
+    g = msg.get("media_group_id")
+    return (msg["chat"]["id"], str(g)) if g else None
+
+
+def flush_albums():
+    """Consegna gli album di cui non arrivano piu' pezzi."""
+    for g, seen in list(ALBUMS.items()):
+        if time.time() - seen >= ALBUM_T:
+            ALBUMS.pop(g, None)
+            outbox().run(*outbox().album(g))
+
+
+def message_text(msg):
+    text = msg.get("text") or msg.get("caption") or ""
+    # tolleranza: un "\n" digitato/incollato letteralmente diventa un a-capo vero
+    if "\\n" in text or "\\r" in text:
+        text = text.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "\n")
+    return text
+
+
+def file_uid(msg):
+    """Identificativo stabile dell'allegato (il file_id invece puo' cambiare)."""
+    if msg.get("photo"):
+        return msg["photo"][-1]["file_unique_id"]
+    return next((msg[f]["file_unique_id"] for f in ("voice", "audio", "video", "document") if msg.get(f)), "")
 
 
 def message_files(msg):
@@ -670,20 +779,39 @@ def message_files(msg):
     return out
 
 
-def deliver_message(it):
-    """Prova a trasformare un messaggio in voce. True = finita (salvata, o
-    rifiutata per sempre e detto all'utente); False = da riprovare."""
+def post_ingest(payload, files):
+    """(risposta, codice HTTP); (None, 0) se la webapp non risponde."""
+    try:
+        hdr = {"Authorization": "Bearer " + INGEST_TOKEN}
+        if files:
+            r = requests.post(INGEST_URL, data={"payload": json.dumps(payload)}, files=files, headers=hdr, timeout=UPLOAD_T)
+        else:
+            r = requests.post(INGEST_URL, json=payload, headers=hdr, timeout=HTTP_T)
+        return r.json(), r.status_code
+    except Exception as e:  # noqa: BLE001
+        log.warning("ingest: %s", e)
+        return None, 0
+
+
+def why_refused(e):
+    return "supera i 20 MB, il massimo che Telegram passa ai bot" if "too big" in str(e).lower() else str(e)
+
+
+def deliver_message(it, saved):
+    """Prova a trasformare un messaggio in voce. True = finita (salvata, e
+    allora si aggiunge a `saved`, o rifiutata per sempre e detto all'utente);
+    False = da riprovare."""
     msg, uid = it["msg"], it["uid"]
     chat_id, mid = msg["chat"]["id"], msg["message_id"]
-    text = msg.get("text") or msg.get("caption") or ""
-    # tolleranza: un "\n" digitato/incollato letteralmente diventa un a-capo vero
-    if "\\n" in text or "\\r" in text:
-        text = text.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "\n")
+    text = message_text(msg)
     payload = {
         "text": text, "from_id": uid, "chat_id": chat_id,
         "message_id": mid, "update_id": 0,
         "date": msg.get("date", 0), "source": "telegram", "attachments": [],
+        "file_uid": file_uid(msg),
     }
+    if msg.get("media_group_id"):
+        payload["media_group_id"] = str(msg["media_group_id"])
     files = {}
     audio = []          # (indice allegato, bytes) da trascrivere
     missing = []        # allegati che non si possono salvare
@@ -692,8 +820,7 @@ def deliver_message(it):
         try:
             blob = download(file_id)
         except FileRefused as e:
-            big = "too big" in str(e).lower()
-            missing.append(f"{name}: " + ("supera i 20 MB, il massimo che Telegram passa ai bot" if big else str(e)))
+            missing.append(f"{name}: {why_refused(e)}")
             continue
         if blob is None:
             if text and it["tries"] >= 8:       # oltre un'ora: intanto si salva il testo
@@ -713,64 +840,137 @@ def deliver_message(it):
             send(chat_id, "Questo tipo di messaggio non so ancora salvarlo: "
                           "vanno bene testo, foto, vocali, audio, video e documenti.", reply_to=mid)
         return True
-    try:
-        hdr = {"Authorization": "Bearer " + INGEST_TOKEN}
-        if files:
-            r = requests.post(INGEST_URL, data={"payload": json.dumps(payload)}, files=files, headers=hdr, timeout=UPLOAD_T)
-        else:
-            r = requests.post(INGEST_URL, json=payload, headers=hdr, timeout=HTTP_T)
-        d = r.json()
-    except Exception as e:  # noqa: BLE001
-        log.warning("ingest: %s", e)
+    d, code = post_ingest(payload, files)
+    if d is None:
         return False
     if not d.get("ok"):
-        log.warning("ingest -> %s %s", r.status_code, d.get("error"))
-        if r.status_code == 400 or "your_id" in d:      # riprovare non cambierebbe nulla
+        log.warning("ingest -> %s %s", code, d.get("error"))
+        if code == 400 or "your_id" in d:      # riprovare non cambierebbe nulla
             extra = f"\nil tuo ID: {d['your_id']}" if "your_id" in d else ""
             send(chat_id, "⚠️ Non salvato: " + esc(d.get("error", "errore")) + extra, reply_to=mid)
             return True
         return False
-    after_save(it, d, text, audio, missing, len(files))
+    if not d.get("duplicate"):
+        lost = len(files) - len(d.get("attachments") or [])
+        if lost > 0:
+            missing.append(f"{lost} allegati rifiutati da snippet (troppo grandi?)")
+    saved.append({"it": it, "d": d, "text": text, "audio": audio, "missing": missing})
     return True
 
 
-def after_save(it, d, text, audio, missing, sent):
-    """La voce c'e': scheda, suggerimenti, anteprime e trascrizioni. Un errore
-    qui non deve far ripetere l'invio."""
-    msg, uid = it["msg"], it["uid"]
+def after_save(parts):
+    """La voce c'e' (parts: i messaggi salvati, piu' d'uno per un album):
+    scheda, suggerimenti, anteprime e trascrizioni. Un errore qui non deve far
+    ripetere l'invio."""
+    it = parts[0]["it"]
+    msg, uid, told = it["msg"], it["uid"], any(p["it"]["told"] for p in parts)
     chat_id, mid = msg["chat"]["id"], msg["message_id"]
+    new = [p for p in parts if not p["d"].get("duplicate")]
+    d = parts[-1]["d"]
     try:
-        lost = sent - len(d.get("attachments") or [])
-        if lost > 0 and not d.get("duplicate"):
-            missing = missing + [f"{lost} allegati rifiutati da snippet (troppo grandi?)"]
+        missing = [m for p in parts for m in p["missing"]]
         warn = "\n⚠️ Senza allegato: " + esc("; ".join(missing)) if missing else ""
         # un messaggio consegnato in ritardo e' gia' stato salvato, ma chi scrive non lo sa
-        dup = " <i>(già presente)</i>" if d.get("duplicate") and not it["told"] else ""
+        dup = " <i>(già presente)</i>" if not new and not told else ""
+        if len(new) > 1:
+            dup = f" <i>(album di {len(new)})</i>"
 
         def show():
             full = api("entry", uid, ref=d["slug"])
             if full.get("ok"):
                 send(chat_id, f"✓ salvato{dup}{warn}", reply_to=mid)
                 send_entry(chat_id, full)
-                if not d.get("duplicate"):
-                    send_hints(chat_id, d["slug"], d)
+                hints = next((p["d"] for p in reversed(new) if p["d"].get("candidates") or p["d"].get("suggest")), None)
+                send_hints(chat_id, d["slug"], hints)
             else:
                 send(chat_id, f"✓ salvato{dup}{warn}: {web_url(d['slug'])}", preview=True, reply_to=mid)
 
-        if it["told"]:
+        if told:
             deliver(chat_id, show, "un messaggio in attesa è stato salvato")   # il PIN puo' essere scaduto
         else:
             show()
-        if d.get("duplicate"):
-            return
-        if re.search(r"https?://", text):
+        if any(re.search(r"https?://", p["text"]) for p in new):
             bg(fetch_links, uid, d["slug"])
-        att_ids = [a.get("id") for a in d.get("attachments", [])]
-        for idx, blob in audio:
-            aid = att_ids[idx] if idx < len(att_ids) else None
-            bg(transcribe_job, chat_id, uid, d["slug"], aid, blob)
+        for p in new:
+            att_ids = [a.get("id") for a in p["d"].get("attachments", [])]
+            for idx, blob in p["audio"]:
+                aid = att_ids[idx] if idx < len(att_ids) else None
+                bg(transcribe_job, chat_id, uid, d["slug"], aid, blob)
     except Exception:  # noqa: BLE001
         log.exception("dopo il salvataggio di %s", d.get("slug"))
+
+
+def deliver_edit(it, force=False):
+    """Riporta nella voce una modifica fatta in chat. True = finita, False = da
+    riprovare, None = il messaggio stesso non e' ancora stato salvato."""
+    msg, uid = it["msg"], it["uid"]
+    chat_id, mid = msg["chat"]["id"], msg["message_id"]
+    if outbox().waiting(msg):
+        return None
+    text = message_text(msg)
+    d = api("tg_edit", uid, chat_id=chat_id, message_id=mid, text=text, file_uid=file_uid(msg), force=int(force))
+    if d.get("down"):
+        return False
+    if not d.get("ok"):
+        if d.get("why") == "cestino":
+            send(chat_id, "🗑 La voce di questo messaggio è nel cestino: la modifica non è stata riportata. "
+                          "Se la ripristini (/cestino), modifica di nuovo il messaggio.", reply_to=mid)
+        elif d.get("why") != "ignoto":
+            send(chat_id, "⚠️ Modifica non riportata nel diario: " + esc(d.get("error", "errore")), reply_to=mid)
+        elif text and not text.startswith("/"):
+            send(chat_id, "ℹ️ Questo messaggio non è una voce del diario: la modifica resta solo in chat.", reply_to=mid)
+        return True
+    slug = d["entry"]["slug"]
+    notes = []
+    if d.get("new_file"):
+        added = replace_file(msg, uid)
+        if added is None:
+            return False
+        notes.append(added)
+        d = api("entry", uid, ref=slug) | {"text": d["text"]}
+    if d["text"] == "conflitto":
+        tok = hint_token({"kind": "edit", "msg": msg})
+        send(chat_id, "✏️ Nel diario questa voce è stata riscritta, e non trovo più il testo di questo messaggio. "
+                      "Non ho cambiato niente." + "".join("\n" + n for n in notes),
+             [[{"text": "sostituisci tutto il testo", "callback_data": f"me:{tok}"}],
+              [{"text": "📝 apri la voce", "callback_data": f"o:{slug}"}, {"text": "lascia così", "callback_data": "cancel"}]],
+             reply_to=mid)
+        return True
+    if d["text"] == "uguale" and not notes:
+        return True                 # Telegram segnala anche cambi che non si vedono
+    # la scheda gia' in chat si aggiorna sul posto; altrimenti si offre di aprirla
+    card = max((m for m, s in CARD_MSGS.items() if s == slug), default=None)
+    fresh = bool(card and d.get("ok") and send_entry(chat_id, d, card))
+    send(chat_id, "✏️ voce aggiornata" + "".join("\n" + n for n in notes),
+         None if fresh else [[{"text": "📝 apri la voce", "callback_data": f"o:{slug}"}]], reply_to=mid)
+    if re.search(r"https?://", text):
+        bg(fetch_links, uid, slug)
+    return True
+
+
+def replace_file(msg, uid):
+    """In chat l'allegato e' stato sostituito: il nuovo si aggiunge alla voce, il
+    vecchio resta (toglierlo sarebbe per sempre). Ritorna cosa dire, o None se
+    e' da riprovare."""
+    chat_id, mid = msg["chat"]["id"], msg["message_id"]
+    file_id, kind, name, mime = message_files(msg)[0]
+    try:
+        blob = download(file_id)
+    except FileRefused as e:
+        return f"⚠️ Il nuovo allegato manca: {esc(name)}: {esc(why_refused(e))}"
+    if blob is None:
+        return None
+    d, code = post_ingest({"text": "", "from_id": uid, "chat_id": chat_id, "message_id": mid, "edit": True,
+                           "file_uid": file_uid(msg), "source": "telegram",
+                           "attachments": [{"kind": kind, "orig_name": name, "mime": mime, "tg_file_id": file_id}]},
+                          {"file0": (name, blob, mime)})
+    if d is None or (not d.get("ok") and code != 400):
+        return None
+    if not d.get("ok") or not (d.get("attachments") or d.get("duplicate")):
+        return "⚠️ Il nuovo allegato non è stato accettato da snippet."
+    if kind in ("voice", "audio") and d.get("attachments"):
+        bg(transcribe_job, chat_id, uid, d["slug"], d["attachments"][0]["id"], blob)
+    return "Il nuovo allegato è nella voce, insieme al precedente: dal web puoi togliere quello che non serve."
 
 
 def fetch_links(uid, slug):
@@ -1196,7 +1396,7 @@ def handle_awaited(chat_id, uid, st, text):
             return
         _after_mut(chat_id, d, "✓ nota aggiunta")
     elif what == "append":
-        d = api("append", uid, ref=st["ref"], text=text)
+        d = api("append", uid, ref=st["ref"], text=text, **st.get("tg", {}))
         if d.get("down"):
             offer_retry(chat_id, st, text)
             return
@@ -1342,6 +1542,14 @@ def on_callback(cq, uid):
         else:
             tg("editMessageReplyMarkup", chat_id=chat_id, message_id=mid, reply_markup={"inline_keyboard": kb})
         return
+    if data.startswith("me:"):
+        h = HINTS.pop(data[3:], None)
+        answer_cb(cb_id, None if h else "scaduto: modifica di nuovo il messaggio")
+        tg("deleteMessage", chat_id=chat_id, message_id=mid)
+        if h and deliver_edit({"msg": h["msg"], "uid": uid}, force=True) is not True:
+            outbox().add(h["msg"], uid, edit=True)
+            send(chat_id, f"⚠️ {API_DOWN}. Riprovo più tardi e te lo chiedo di nuovo.")
+        return
     if data == "retry":
         pend = (STATE.pop(chat_id, None) or {}).get("retry")
         answer_cb(cb_id, None if pend else "scaduto")
@@ -1360,9 +1568,10 @@ def on_callback(cq, uid):
         tg("deleteMessage", chat_id=chat_id, message_id=mid)
         how = data[3:]
         if how == "a":
-            d = api("append", uid, ref=pend["ref"], text=pend["text"])
+            src = {"chat_id": chat_id, "message_id": pend["msg"]["message_id"]}
+            d = api("append", uid, ref=pend["ref"], text=pend["text"], **src)
             if d.get("down"):
-                offer_retry(chat_id, {"await": "append", "ref": pend["ref"]}, pend["text"])
+                offer_retry(chat_id, {"await": "append", "ref": pend["ref"], "tg": src}, pend["text"])
                 return
             _after_mut(chat_id, d, "✓ aggiunto alla voce")
             if d.get("ok"):
@@ -1482,6 +1691,9 @@ def on_message(msg):
         # PIN: non lo si cancella (si perderebbe il contenuto) e non consuma un
         # tentativo. Si avvisa soltanto.
         if not text.strip():
+            if album_of(msg) and LOCKED.get(chat_id) == album_of(msg):
+                return                          # un avviso solo per tutto l'album
+            LOCKED[chat_id] = album_of(msg)
             send(chat_id, "🔒 <b>snippet è bloccato</b> — il contenuto non è stato "
                           "salvato. Inviami il PIN, poi rimandalo.")
             return
@@ -1496,6 +1708,7 @@ def on_message(msg):
             send(chat_id, f"🔓 sbloccato — vale {PIN_TTL // 60} min, poi serve di nuovo "
                           "il PIN. <code>/lock</code> per bloccare subito.")
             flush_queue(chat_id)
+            outbox().retry_due()                # modifiche arrivate a bot bloccato
         elif res == "locked":
             send(chat_id, f"🔒 troppi tentativi: riprova tra {extra}s.")
         else:
@@ -1530,6 +1743,29 @@ def on_message(msg):
     capture(msg, uid)
 
 
+def on_edited(msg):
+    """Un messaggio gia' mandato e' stato modificato in chat."""
+    uid, chat_id = msg.get("from", {}).get("id"), msg["chat"]["id"]
+    if uid not in ALLOWED_IDS:
+        return
+    if not message_text(msg) and not message_files(msg):
+        return                                  # posizione in diretta, sondaggi...
+    pend = (STATE.get(chat_id) or {}).get("reply")
+    if pend and pend["msg"]["message_id"] == msg["message_id"]:
+        pend["text"], pend["msg"] = msg.get("text", ""), msg
+        return                                  # non ha ancora detto cosa farne
+    if outbox().amend(msg):
+        return
+    locked = not gate_ok(chat_id)
+    known = f"{chat_id}_{msg['message_id']}_m" in outbox().items
+    key = outbox().add(msg, uid, edit=True)
+    if not locked:
+        outbox().run(key)
+    elif not known:
+        send(chat_id, "🔒 <b>snippet è bloccato</b> — la modifica è al sicuro e arriverà nel diario "
+                      "quando mi mandi il PIN.")
+
+
 def handle(update):
     if "callback_query" in update:
         cq = update["callback_query"]
@@ -1543,6 +1779,8 @@ def handle(update):
         on_callback(cq, uid)
     elif "message" in update:
         on_message(update["message"])
+    elif "edited_message" in update:
+        on_edited(update["edited_message"])
 
 
 # ------------------------------------------------------------------- notifiche
@@ -1613,7 +1851,8 @@ def poll(offset, fails):
     """Un giro di getUpdates. Ritorna (offset, fallimenti di fila): se Telegram
     non risponde aspetta 2, 4, 8... fino a 60 secondi, invece di ritentare
     subito all'infinito."""
-    ups = tg("getUpdates", offset=offset, timeout=POLL_T, allowed_updates=["message", "callback_query"])
+    ups = tg("getUpdates", offset=offset, timeout=1 if ALBUMS else POLL_T,
+             allowed_updates=["message", "edited_message", "callback_query"])
     if ups is None:
         time.sleep(min(60, 2 ** min(fails + 1, 6)))
         return offset, fails + 1
@@ -1625,10 +1864,11 @@ def poll(offset, fails):
             handle(u)
         except Exception:  # noqa: BLE001
             log.exception("handle update %s", u.get("update_id"))
-            m = u.get("message") or {}
+            m = u.get("message") or u.get("edited_message") or {}
             if m.get("from", {}).get("id") in ALLOWED_IDS:
                 send(m["chat"]["id"], "⚠️ Errore interno: non so se questo messaggio è stato elaborato. "
                                       "Controlla con /last.", reply_to=m.get("message_id"))
+    flush_albums()
     return offset, 0
 
 

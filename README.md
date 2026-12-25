@@ -24,6 +24,12 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 - **Condividi** da un'altra app Android (testo, link, foto, documenti): con
   snippet installato come app, il contenuto arriva nel modulo di scrittura e si
   salva quando premi Salva. Funziona anche senza rete.
+- Un **album** di Telegram diventa una voce sola, con tutte le foto e le
+  didascalie, anche se un pezzo arriva in ritardo.
+- **Modificare un messaggio** in chat corregge la voce. Cambia solo il testo
+  arrivato da quel messaggio: trascrizioni, aggiunte e tag restano, e la versione
+  di prima va nella cronologia. Se nel frattempo la voce è stata riscritta
+  altrove, il bot chiede prima di sostituirla.
 - **Rispondere a una scheda** nel bot aggiunge testo a quella voce (datato), o
   una nota: un pensiero si può riprendere nel tempo.
 - Markdown leggero: `**grassetto**`, `*corsivo*`, elenchi, citazioni, link.
@@ -131,6 +137,7 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 | `webapp/assets/pwa.js` · `sw.js` · `session.php` | bozze, coda offline, rinnovo del token |
 | `webapp/lib_files.php` · `assets/files.js` · `assets/store.js` | allegati: controllo, salvataggio, trascrizione; pulsanti, registratore, archivio sul dispositivo |
 | `webapp/share.php` | destinazione di «Condividi» (di norma la gestisce `sw.js`) |
+| `webapp/lib_tg.php` | quali messaggi Telegram stanno in ogni voce: album e modifiche in chat |
 | `webapp/api/ingest.php` · `api/bot.php` | endpoint locali (bearer token) per il bot |
 | `bot/snippet_bot.py` | bot Telegram: cattura, navigazione, modifica, trascrizione, notifiche |
 | `ml/snippet_ml.py` | servizio locale: `/embed` (e5-small ONNX) e `/transcribe` (whisper.cpp) |
@@ -199,6 +206,8 @@ I messaggi in attesa di consegna stanno in `/var/lib/snippet-bot/in-attesa`
 (`StateDirectory=` nell'unità systemd). Un file `.abbandonato` è un messaggio
 non consegnato per una settimana: il bot lo segnala e non lo cancella. Codice e
 `.env` in `/opt/snippet-bot` sono di root: il servizio li legge soltanto.
+
+Quando una versione cambia sia la webapp sia il bot, aggiornare prima la webapp.
 
 ### Manutenzione e copie di sicurezza
 

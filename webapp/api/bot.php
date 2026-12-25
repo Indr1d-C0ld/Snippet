@@ -22,6 +22,7 @@ require __DIR__ . '/_guard.php';
 require __DIR__ . '/../lib_nlp.php';
 require __DIR__ . '/../lib_search.php';
 require __DIR__ . '/../lib_view.php';
+require __DIR__ . '/../lib_tg.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
   api_json(['ok' => false, 'error' => 'POST richiesto'], 405);
@@ -572,17 +573,34 @@ try {
 
   case 'append': {
     $id = b_resolve($db, $in['ref'] ?? '');
-    $res = entry_append($db, $id, (string)($in['text'] ?? ''), $user);
+    $text = (string)($in['text'] ?? '');
+    $msg = ['chat_id' => (int)($in['chat_id'] ?? 0), 'message_id' => (int)($in['message_id'] ?? 0)];
+    // con il numero del messaggio, una sua modifica in chat ritrovera' il testo aggiunto
+    $new = $msg['message_id'] > 0 && !tg_lookup($db, $msg['chat_id'], $msg['message_id']);
+    $res = entry_append($db, $id, $text, $user, $new ? static fn() => tg_remember($db, $id, $msg, $text) : null);
     api_json(['ok' => true, 'hints' => array_intersect_key($res, ['candidates' => 1, 'suggest' => 1])] + b_entry_full($db, $id));
   }
 
   case 'by_tg': {
-    $st = $db->prepare('SELECT slug FROM entries WHERE tg_chat_id = :c AND tg_message_id = :m');
-    $st->bindValue(':c', (int)($in['chat_id'] ?? 0), SQLITE3_INTEGER);
-    $st->bindValue(':m', (int)($in['message_id'] ?? 0), SQLITE3_INTEGER);
-    $slug = $st->execute()->fetchArray(SQLITE3_NUM)[0] ?? null;
-    if ($slug === null) api_json(['ok' => false, 'error' => 'nessuna voce per quel messaggio'], 404);
-    api_json(['ok' => true, 'slug' => (string)$slug]);
+    $x = tg_lookup($db, (int)($in['chat_id'] ?? 0), (int)($in['message_id'] ?? 0));
+    if (!$x) api_json(['ok' => false, 'error' => 'nessuna voce per quel messaggio'], 404);
+    api_json(['ok' => true, 'slug' => (string)$x['slug']]);
+  }
+
+  // messaggio modificato in chat: {chat_id, message_id, text, file_uid?, force?}
+  case 'tg_edit': {
+    $chat = (int)($in['chat_id'] ?? 0); $msg = (int)($in['message_id'] ?? 0);
+    $x = tg_lookup($db, $chat, $msg);
+    if (!$x) {
+      $why = tg_in_trash($db, $chat, $msg) ? 'cestino' : 'ignoto';
+      api_json(['ok' => false, 'why' => $why, 'error' => 'nessuna voce per quel messaggio'], 404);
+    }
+    $uid = (string)($in['file_uid'] ?? '');
+    // voci di prima della migrazione 9: non si sa che file avessero
+    if ($uid !== '' && (string)$x['file_uid'] === '') { tg_file_set($db, (int)$x['id'], $uid); $x['file_uid'] = $uid; }
+    $res = tg_edit($db, $x, (string)($in['text'] ?? ''), $user, !empty($in['force']));
+    api_json(['ok' => true, 'text' => $res, 'new_file' => $uid !== '' && $uid !== (string)$x['file_uid']]
+      + b_entry_full($db, (int)$x['entry_id']));
   }
 
   case 'transcript': {
