@@ -225,4 +225,36 @@ return [
     require_once __DIR__ . '/lib_prompts.php';
     templates_seed($db);
   },
+
+  // 11 - accesso: passkey, codici di recupero, registro degli accessi
+  //      (lib_access.php, lib_passkey.php).
+  11 => "
+    CREATE TABLE IF NOT EXISTS passkeys (
+      id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      credential_id TEXT NOT NULL UNIQUE,         -- base64url
+      public_key    TEXT NOT NULL,                -- SPKI, PEM
+      sign_count    INTEGER NOT NULL DEFAULT 0,
+      rp_id         TEXT NOT NULL,                -- indirizzo per cui e' stata creata
+      synced        INTEGER NOT NULL DEFAULT 0,   -- 1 = copiata anche altrove (Google, iCloud...)
+      name          TEXT NOT NULL,
+      created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+      last_used_at  TEXT
+    );
+    CREATE TABLE IF NOT EXISTS recovery_codes (
+      code_hash  TEXT PRIMARY KEY,                -- SHA-256 di un codice da 79 bit
+      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      used_at    TEXT
+    );
+    CREATE TABLE IF NOT EXISTS access_log (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      at         TEXT NOT NULL DEFAULT (datetime('now')),
+      event      TEXT NOT NULL,
+      ok         INTEGER NOT NULL DEFAULT 1,
+      ip         TEXT,
+      user_agent TEXT,
+      detail     TEXT
+    );
+  ",
 ];

@@ -201,8 +201,8 @@ function export_book_html(SQLite3 $db, string $from, string $to, string $title):
   @media screen { body { max-width: 720px; margin: 0 auto; padding: 24px; } .cover { height: auto; min-height: 60vh; }
     .noprint { font-family: system-ui, sans-serif; position: sticky; top: 0; background: #fff; padding: 8px 0; border-bottom: 1px solid #eee; } }
   @media print { .noprint { display: none; } }
-</style></head><body>
-<div class="noprint">📖 Anteprima del libro · <a href="#" onclick="window.print();return false">Stampa / salva come PDF</a></div>
+</style><script src="assets/page.js"></script></head><body>
+<div class="noprint">📖 Anteprima del libro · <a href="#" data-print>Stampa / salva come PDF</a></div>
 <section class="cover">
   <h1><?=h($title)?></h1>
   <?php if ($entries): $f = reset($entries); $l = end($entries); ?>

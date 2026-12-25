@@ -20,7 +20,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: sqlite3, mbstring, dom, curl, zip
+          extensions: sqlite3, mbstring, dom, curl, zip, openssl
           coverage: none
       - name: Sintassi
         run: find . -name '*.php' -print0 | xargs -0 -n1 php -l

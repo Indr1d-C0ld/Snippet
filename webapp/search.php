@@ -200,7 +200,7 @@ function search_page_url(int $n): string {
             <a href="search.php?q=<?=urlencode((string)$s['q'])?>"><b><?=h((string)$s['name'])?></b></a>
             <span class="meta">— <code><?=h((string)$s['q'])?></code></span>
           </div>
-          <form method="post" onsubmit="return confirm('Eliminare «<?=h((string)$s['name'])?>»?')">
+          <form method="post" data-confirm="Eliminare «<?=h((string)$s['name'])?>»?">
             <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
             <input type="hidden" name="action" value="delete">
             <input type="hidden" name="id" value="<?= (int)$s['id'] ?>">

@@ -23,6 +23,7 @@ const SECTIONS = [   // chiave => [pagina, nome, icona]
   'trash'   => ['trash.php',   'Cestino',     'cestino'],
   'import'  => ['import.php',  'Importa',     'importa'],
   'export'  => ['export.php',  'Esporta',     'esporta'],
+  'security' => ['security.php', 'Sicurezza', 'chiave'],
   'profile' => ['profile.php', 'Profilo',     'profilo'],
 ];
 const TABS = ['today', 'diary', 'compose', 'search'];
@@ -44,6 +45,7 @@ function page_head(string $doc): void {
 <meta name="theme-color" content="#fbfcfd">
 <title><?=h($doc)?> · <?=h($site)?></title>
 <script src="assets/theme.js"></script>
+<script src="assets/page.js"></script>
 <link rel="stylesheet" href="assets/style.css">
 <link rel="manifest" href="manifest.php">
 <link rel="apple-touch-icon" href="assets/icon-192.png">

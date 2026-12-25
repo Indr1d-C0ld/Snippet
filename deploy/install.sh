@@ -54,12 +54,13 @@ cc4177395314dd56e282f9b6ecae0e0db25cac027edc9e3fa5d96618894ee4e1
 c29eca2ac281181f59fe53606dc93d7062d37341399ceacbb3e0484f9b0baeb6
 6ad830e5e1c9445abc6e01c017da12f9895d2972a15193860c5d2ceede4490d3
 ef656bde39efe3414701106afff7d5d96b825f219e6a81446ba0a309310cdf00
-a0c2ee613c9573fc980a92c343fb2ee5581c2f9d65aeb2c6120dc3569a896e5a"
+a0c2ee613c9573fc980a92c343fb2ee5581c2f9d65aeb2c6120dc3569a896e5a
+fc612577c438fcf1b551081bcfa60d27891d0be502079c1b7054fee60223fe61"
 
 echo "== 1. Requisiti =="
 # shellcheck disable=SC2016
 php -r '
-  $miss = array_filter(["sqlite3", "mbstring", "dom", "curl"], fn($e) => !extension_loaded($e));
+  $miss = array_filter(["sqlite3", "mbstring", "dom", "curl", "openssl"], fn($e) => !extension_loaded($e));
   if (PHP_VERSION_ID < 80100) $miss[] = "PHP 8.1 o successivo";
   if ($miss) { fwrite(STDERR, "manca: " . implode(", ", $miss) . "\n"); exit(1); }
   $db = new SQLite3(":memory:");

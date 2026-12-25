@@ -160,7 +160,7 @@ if ($pid > 0) {
           <button class="btn" type="submit" style="margin-top:8px">Salva</button>
         </form>
         <hr>
-        <form method="post" onsubmit="return confirm('Rimuovere questa persona? Le voci restano; il nome non verra\' piu\' proposto.')">
+        <form method="post" data-confirm="Rimuovere questa persona? Le voci restano; il nome non verra' piu' proposto.">
           <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
           <input type="hidden" name="action" value="delete">
           <input type="hidden" name="id" value="<?=$pid?>">
@@ -253,7 +253,7 @@ people_head($site, 'Persone');
           </div>
         <?php endforeach; ?>
         <?php if ($label === 'Altri nomi propri' && count($list) > 1): ?>
-          <form method="post" style="margin-top:10px" onsubmit="return confirm('Scartare tutti gli altri nomi propri?')">
+          <form method="post" style="margin-top:10px" data-confirm="Scartare tutti gli altri nomi propri?">
             <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
             <input type="hidden" name="action" value="ignore_all">
             <?php foreach (array_keys($list) as $c): ?><input type="hidden" name="names[]" value="<?=h((string)$c)?>"><?php endforeach; ?>

@@ -6,7 +6,7 @@
 <FilesMatch "\.(sql|db|db-wal|db-shm|sqlite|sqlite3)$">
   Require all denied
 </FilesMatch>
-<FilesMatch "^(config|migrations|lib_files|lib_history|lib_icons|lib_import|lib_meta|lib_prompts|lib_repair|lib_tg|lib_view|questions)\.php$">
+<FilesMatch "^(config|migrations|lib_access|lib_files|lib_history|lib_icons|lib_import|lib_meta|lib_passkey|lib_prompts|lib_repair|lib_tg|lib_view|questions)\.php$">
   Require all denied
 </FilesMatch>
 # copie di sicurezza e file temporanei degli editor: mai serviti
@@ -31,9 +31,17 @@
   Header always set X-Content-Type-Options "nosniff"
   Header always set X-Frame-Options "SAMEORIGIN"
   Header always set Referrer-Policy "same-origin"
-  # CSP: tutto da 'self'. 'unsafe-inline' resta per gli handler onclick/onsubmit
-  # e gli attributi style= inline usati nei template; niente risorse esterne.
-  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+  Header always set Cross-Origin-Opener-Policy "same-origin"
+  # Dalle pagine: posizione e microfono solo su richiesta, fotocamera e resto mai.
+  Header always set Permissions-Policy "geolocation=(self), microphone=(self), publickey-credentials-get=(self), publickey-credentials-create=(self), camera=(), payment=(), usb=(), browsing-topics=()"
+  # CSP: tutto da 'self', e nessuno script in linea: se anche un testo riuscisse
+  # a infilare un tag nella pagina, il browser non lo eseguirebbe.
+  # 'unsafe-inline' resta solo per gli attributi style= dei template.
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+  # HTTPS obbligatorio (HSTS): il browser non provera' piu' in HTTP. Vale per
+  # TUTTO il dominio e tutte le sue porte, non solo per questa cartella: si
+  # attiva togliendo il commento solo se nient'altro li' risponde in HTTP.
+  # Header always set Strict-Transport-Security "max-age=31536000" "expr=%{HTTPS} == 'on'"
 </IfModule>
 
 # --- Allegati: PHP di fabbrica accetta 2 MB per file e 8 MB per invio ----------

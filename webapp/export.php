@@ -77,7 +77,7 @@ $has_pdf = export_chromium() !== '';
     <div class="meta" style="margin-top:4px">Le voci di un periodo impaginate come un libro (A5): copertina, indice per mese, un capitolo per mese.</div>
     <div class="row" style="margin-top:10px">
       <label class="meta">anno
-        <select name="year" onchange="this.form.from.value=this.value+'-01-01'; this.form.to.value=this.value+'-12-31'">
+        <select name="year" data-year>
           <?php foreach ($years as $y): ?><option value="<?=h($y)?>" <?= $y === $year ? 'selected' : '' ?>><?=h($y)?></option><?php endforeach; ?>
         </select></label>
       <label class="meta">dal <input type="date" name="from" value="<?=h($from)?>"></label>

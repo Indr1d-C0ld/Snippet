@@ -277,7 +277,7 @@ function brief_label(?array $b): string {
           <input type="hidden" name="action" value="<?= (int)$e['archived'] === 1 ? 'unarchive' : 'archive' ?>">
           <button class="btn" type="submit"><?= (int)$e['archived'] === 1 ? 'Ripristina' : 'Archivia' ?></button>
         </form>
-        <form method="post" style="display:inline" onsubmit="return confirm('Spostare questa voce nel cestino? Potrai ripristinarla entro <?=trash_days()?> giorni.')">
+        <form method="post" style="display:inline" data-confirm="Spostare questa voce nel cestino? Potrai ripristinarla entro <?=trash_days()?> giorni.">
           <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
           <input type="hidden" name="action" value="delete">
           <button class="btn" type="submit">Elimina</button>
@@ -314,7 +314,7 @@ function brief_label(?array $b): string {
             <?php if (!empty($n['updated_at'])): ?> · agg. <?=h(fmt_dt((string)$n['updated_at']))?><?php endif; ?></div>
           <div style="margin-top:6px"><?= nl2br(h((string)$n['note'])) ?></div>
           <div style="margin-top:6px">
-            <button class="btn" type="button" onclick="delNote(<?= (int)$n['id'] ?>)">Elimina</button>
+            <button class="btn" type="button" data-note-del="<?= (int)$n['id'] ?>">Elimina</button>
           </div>
         </div>
       <?php endforeach; ?>
@@ -482,7 +482,7 @@ function brief_label(?array $b): string {
           <li>
             <a href="attachment.php?id=<?= (int)$a['id'] ?>"><?=h((string)($a['orig_name'] ?: $a['kind']))?></a>
             <span class="meta"><?=h(['photo' => 'foto', 'voice' => 'vocale', 'audio' => 'audio', 'video' => 'video'][(string)$a['kind']] ?? 'documento')?><?php if (!empty($a['bytes'])): ?> · <?=h(fmt_bytes((int)$a['bytes']))?><?php endif; ?><span data-stato="<?=h((string)$a['transcript_status'])?>"><?= ['pending' => ' · trascrizione in corso', 'done' => ' · trascritto', 'error' => ' · non trascritto'][(string)($a['transcript_status'] ?? '')] ?? '' ?></span></span>
-            <form method="post" class="inline" onsubmit="return confirm('Eliminare per sempre questo allegato? Il testo della voce resta.')">
+            <form method="post" class="inline" data-confirm="Eliminare per sempre questo allegato? Il testo della voce resta.">
               <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
               <input type="hidden" name="action" value="detach">
               <input type="hidden" name="id" value="<?= (int)$a['id'] ?>">
@@ -502,46 +502,5 @@ function brief_label(?array $b): string {
   </div>
 </div>
 
-<script>
-<?php if ($transcribe): ?>
-(async () => {   // vocali appena caricati
-  const fd = new FormData();
-  fd.set('csrf', '<?=h(csrf_token())?>');
-  fd.set('action', 'transcribe');
-  try {
-    const j = await (await fetch(location.href, { method: 'POST', body: fd })).json();
-    const busy = document.querySelector('#noteForm textarea').value.trim() !== '' || document.querySelector('.allegati:not([hidden]), .registra')
-      || [...document.querySelectorAll('audio')].some((a) => !a.paused);
-    if (j.done + j.error > 0 && !busy) { location.reload(); return; }
-    const say = j.done ? 'trascritto: ricarica la pagina per leggerlo' : j.error ? 'non trascritto' : j.retry ? 'trascrizione rimandata a stanotte' : '';
-    if (say) document.querySelectorAll('[data-stato="pending"]').forEach((s) => { s.textContent = s.matches('p') ? say[0].toUpperCase() + say.slice(1) + '.' : ' · ' + say; });
-  } catch (e) { /* ci pensa la manutenzione notturna */ }
-})();
-<?php endif; ?>
-<?php if ($links_pending): ?>
-(async () => {   // anteprime dei link appena citati
-  const fd = new FormData();
-  fd.set('csrf', '<?=h(csrf_token())?>');
-  fd.set('action', 'links_fetch');
-  try {
-    const r = await fetch(location.href, { method: 'POST', body: fd });
-    const j = await r.json();
-    const busy = document.querySelector('#noteForm textarea').value.trim() !== '' || document.querySelector('audio')?.currentTime > 0;
-    if (j.ok && j.fetched + j.failed > 0 && !busy) location.reload();
-  } catch (e) { /* ci pensa la manutenzione notturna */ }
-})();
-<?php endif; ?>
-const nf = document.getElementById('noteForm');
-async function delNote(id) {
-  if (!confirm('Eliminare la nota #' + id + '?')) return;
-  const fd = new FormData();
-  fd.set('csrf', nf.elements.csrf.value);   // pwa.js lo tiene aggiornato
-  fd.set('action', 'delete');
-  fd.set('id', String(id));
-  const r = await fetch('notes.php', { method: 'POST', body: fd });
-  const j = await r.json().catch(() => null);
-  if (!j || !j.ok) { alert('Errore: ' + (j?.error || 'imprevisto')); return; }
-  location.reload();
-}
-</script>
+<script src="assets/entry.js" defer data-todo="<?=h(implode(' ', array_keys(array_filter(['transcribe' => $transcribe, 'links' => $links_pending]))))?>"></script>
 <?php page_end(); ?>

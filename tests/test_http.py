@@ -5,7 +5,9 @@ cartella temporanea): moduli, sessioni scadute, allegati, API locali.
 
   python3 tests/test_http.py            PHP=/percorso/php per usarne un altro
 """
+import base64
 import contextlib
+import hashlib
 import html
 import http.client
 import http.cookiejar
@@ -513,9 +515,163 @@ class Ingest(unittest.TestCase):
         self.assertEqual(Browser()(url)[0], 302)
 
 
+def b64u(b):
+    return base64.urlsafe_b64encode(b).decode().rstrip("=")
+
+
+class Telefono:
+    """Dispositivo con una passkey: la chiave e le firme le fa il comando openssl."""
+
+    def __init__(self):
+        self.key = TMP / f"chiave-{os.urandom(4).hex()}.pem"
+        self.id = os.urandom(16)
+        subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", self.key], check=True, capture_output=True)
+
+    def _ssl(self, *a, data=b""):
+        return subprocess.run(["openssl", *a], input=data, check=True, capture_output=True).stdout
+
+    def answer(self, kind, challenge):
+        c = json.dumps({"type": "webauthn." + kind, "challenge": challenge, "origin": BASE.rstrip("/"), "crossOrigin": False}).encode()
+        a = hashlib.sha256(b"127.0.0.1").digest() + bytes([0x45 if kind == "create" else 0x05]) + bytes(4)
+        if kind == "create":
+            a += bytes(16) + len(self.id).to_bytes(2, "big") + self.id
+            extra = {"key": b64u(self._ssl("ec", "-in", self.key, "-pubout", "-outform", "DER"))}
+        else:
+            extra = {"sig": b64u(self._ssl("dgst", "-sha256", "-sign", self.key, data=a + hashlib.sha256(c).digest()))}
+        return {"id": b64u(self.id), "client": b64u(c), "auth": b64u(a), **extra}
+
+    def use(self, w, what, page, **kw):
+        t = w.csrf(page)
+        o = json.loads(w("passkey.php", {"csrf": t, "action": "options", "for": what})[1])
+        if not o["ok"]:
+            return o
+        p = self.answer("create" if what == "register" else "get", o["options"]["challenge"])
+        return json.loads(w("passkey.php", {"csrf": t, "action": what, **p, **kw})[1])
+
+
+class Accesso(unittest.TestCase):
+    def tearDown(self):
+        db("DELETE FROM login_throttle")
+        db("DELETE FROM passkeys")
+        db("DELETE FROM recovery_codes")
+        db("DELETE FROM kv WHERE key = 'access.two_step'")
+
+    def act(self, w, action, **kw):
+        st, body = w("security.php", {"csrf": w.csrf("security.php"), "action": action, **kw})
+        return body if st == 200 else w("security.php")[1]
+
+    def ok(self, w):
+        return json.loads(w("session.php")[1])["ok"]
+
+    def password(self, w, pw=PASSWORD):
+        return w("login.php", {"csrf": w.csrf("login.php"), "next": "stats.php", "username": "admin", "password": pw})
+
+    def test_passkey(self):
+        w, tel = Browser().login(), Telefono()
+        self.assertTrue(tel.use(w, "register", "security.php", name="Telefono di prova")["ok"])
+        self.assertIn("Telefono di prova", w("security.php")[1])
+        n = Browser()
+        self.assertIn('data-passkey="login"', n("login.php")[1])
+        r = tel.use(n, "login", "login.php", next="https://altro.it/diary.php", remember="1")
+        self.assertEqual((r["ok"], r["next"], self.ok(n)), (True, "diary.php", True))
+        self.assertIn("SNIPPETREM", [c.name for c in n.jar])
+        altro = Browser()
+        self.assertFalse(Telefono().use(altro, "login", "login.php")["ok"])
+        self.assertFalse(self.ok(altro))
+        self.assertIn("Fallito", w("security.php")[1])
+
+    def test_passkey_richiede_token_e_accesso(self):
+        self.assertEqual(Browser()("passkey.php", {"action": "options", "for": "login"})[0], 403)
+        self.assertEqual(Browser()("passkey.php")[0], 405)
+        n = Browser()
+        self.assertEqual(n("passkey.php", {"csrf": n.csrf("login.php"), "action": "options", "for": "register"})[0], 401)
+
+    def test_doppio_passo(self):
+        w, tel = Browser().login(), Telefono()
+        self.assertIn("Prima servono", self.act(w, "two_step", on="1"))
+        tel.use(w, "register", "security.php")
+        codes = re.findall(r"<code>([\w-]{19})</code>", self.act(w, "codes"))
+        self.assertEqual(len(codes), 10)
+        self.assertNotIn(codes[0], w("security.php")[1])
+        self.assertIn("acceso", self.act(w, "two_step", on="1"))
+
+        n = Browser()
+        self.password(n)
+        self.assertFalse(self.ok(n), "la sola password non basta")
+        self.assertEqual(n("diary.php")[0], 302)
+        st, body = n("login.php", {"csrf": n.csrf("login.php"), "code": "aaaa-aaaa-aaaa-aaaa"})
+        self.assertIn("Codice non valido", body)
+        self.assertEqual(n("login.php", {"csrf": n.csrf("login.php"), "code": codes[0]})[0], 302)
+        self.assertTrue(self.ok(n))
+
+        n = Browser()
+        self.assertIn("ricomincia", n("login.php", {"csrf": n.csrf("login.php"), "code": codes[1]})[1], "un codice senza password non vale")
+        self.password(n)
+        n("login.php", {"csrf": n.csrf("login.php"), "code": codes[0]})
+        self.assertFalse(self.ok(n), "codice già usato")
+        self.assertTrue(tel.use(n, "login", "login.php")["ok"])
+        self.assertTrue(self.ok(n))
+
+    def test_serve_una_conferma_recente(self):
+        w = Browser().login(remember=True)
+        w.drop("SNIPPETSESS")            # rientra con "Ricordami"
+        self.assertTrue(self.ok(w))
+        self.assertIn("Conferma chi sei", w("security.php")[1])
+        self.assertIn("conferma chi sei e riprova", self.act(w, "codes"))
+        t = w.csrf("security.php")
+        self.assertEqual(w("passkey.php", {"csrf": t, "action": "options", "for": "register"})[0], 403)
+        self.assertIn("Password errata", self.act(w, "confirm", current="sbagliata"))
+        self.assertNotIn("Conferma chi sei", self.act(w, "confirm", current=PASSWORD))
+        self.assertIn("<code>", self.act(w, "codes"))
+
+    def test_disconnettere(self):
+        a, b, c = Browser().login(), Browser().login(), Browser().login(remember=True)
+        sel = next(x.value for x in c.jar if x.name == "SNIPPETREM").split("%3A")[0]
+        rid = db("SELECT id FROM auth_tokens WHERE selector = ?", sel)[0][0]
+        self.act(a, "revoke", id=rid)
+        self.assertEqual([self.ok(x) for x in (a, b, c)], [True, True, False])
+        self.act(a, "revoke_others")
+        self.assertEqual([self.ok(x) for x in (a, b)], [True, False])
+        global WEB
+        WEB = Browser().login()
+
+    def test_cambio_password(self):
+        a = Browser().login(remember=True)
+        self.assertIn("Password attuale errata", self.act(a, "password", current="no", new="nuova-password", new2="nuova-password"))
+        self.assertIn("Password aggiornata", self.act(a, "password", current=PASSWORD, new="nuova-password", new2="nuova-password"))
+        self.assertTrue(self.ok(a))
+        a.drop("SNIPPETSESS")
+        self.assertTrue(self.ok(a), "questo dispositivo resta ricordato")
+        self.assertEqual(self.password(Browser())[0], 200)
+        env = {**os.environ, "SNIPPET_CONFIG": str(TMP / "config.php")}
+        r = subprocess.run([PHP, str(ROOT / "bin/snippet_access.php"), "--new-password"], input=f"{PASSWORD}\n{PASSWORD}\n", text=True, env=env, capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(self.ok(a), "dal server si chiudono tutte le sessioni")
+        global WEB
+        WEB = Browser().login()
+
+    def test_blocco(self):
+        for _ in range(8):
+            self.password(Browser(), "sbagliata")
+        self.assertIn("Troppi tentativi", self.password(Browser())[1])
+        n = Browser()
+        self.assertEqual(n("passkey.php", {"csrf": n.csrf("login.php"), "action": "options", "for": "login"})[0], 429)
+
+
 class Pagine(unittest.TestCase):
+    def test_niente_script_in_linea(self):
+        slug = WEB.save("Una voce con una nota")["url"]
+        for p in ("today.php", "more.php", "compose.php", "diary.php", "search.php?q=voce", "tags.php", "people.php", "themes.php", "map.php", "stats.php", "export.php",
+                  "export.php?fmt=book", "import.php", "templates.php", "profile.php", "security.php", "trash.php", "offline.html", slug, slug.replace("entry.php", "edit.php"), slug.replace("entry.php", "history.php")):
+            with self.subTest(p):
+                b = WEB(p)[1]
+                self.assertNotRegex(b, r"<script(?![^>]*\ssrc=)")
+                self.assertNotRegex(b, r"<[a-z][^>]*\son[a-z]+=")
+                self.assertNotIn("javascript:", b)
+        self.assertNotRegex(Browser()("login.php")[1], r"<script(?![^>]*\ssrc=)")
+
     def test_tutte_si_aprono(self):
-        for p in ("today", "more", "compose", "diary", "search", "tags", "people", "themes", "map", "map_data", "stats", "export", "import", "templates", "profile", "trash", "manifest"):
+        for p in ("today", "more", "compose", "diary", "search", "tags", "people", "themes", "map", "map_data", "stats", "export", "import", "templates", "profile", "security", "trash", "manifest"):
             with self.subTest(p):
                 self.assertEqual(WEB(p + ".php")[0], 200)
 
@@ -645,17 +801,17 @@ class Pagine(unittest.TestCase):
         a = WEB.save("Prima tappa del viaggio in Norvegia, fiordi e pioggia #norvegia")["url"].split("e=")[1]
         WEB.save(f"Seconda tappa del viaggio in Norvegia, ancora fiordi e pioggia #norvegia [[{a}]]")
         def kinds(query):
-            js = re.search(r'SNIPPET_MAP_DATA_URL = (".*?");', WEB("map.php?" + query)[1]).group(1)
-            return {e["kind"] for e in json.loads(WEB(json.loads(js))[1])["edges"]}
+            url = html.unescape(re.search(r'data-url="(.*?)"', WEB("map.php?" + query)[1]).group(1))
+            return {e["kind"] for e in json.loads(WEB(url)[1])["edges"]}
         self.assertEqual(kinds("limit=200&kinds[]=manual"), {"manual"})
         self.assertGreater(len(kinds("limit=200&kinds[]=manual&kinds[]=tag&kinds[]=keyword")), 1)
 
     def test_indirizzo_della_mappa(self):
         b = WEB("map.php?" + urllib.parse.urlencode({"tag": "a</script><b>'\"&c", "q": "x&y"}))[1]
-        js = re.search(r"SNIPPET_MAP_DATA_URL = (\".*?\");", b).group(1)
-        self.assertNotIn("&amp;", js)
-        self.assertNotIn("</script", js)
-        self.assertTrue(json.loads(js).startswith("map_data.php"))
+        url = html.unescape(re.search(r'data-url="(.*?)"', b).group(1))
+        self.assertTrue(url.startswith("map_data.php?"))
+        self.assertNotRegex(url, "[<>\"' ]")
+        self.assertEqual(WEB(url)[0], 200)
 
 
 if __name__ == "__main__":

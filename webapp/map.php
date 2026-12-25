@@ -90,7 +90,7 @@ $data_qs = http_build_query(array_filter([
         <button class="btn" type="button" id="btn-freeze">Pausa</button>
         <form method="post" style="display:inline"
               action="map.php<?= $data_qs !== '' ? '?' . h($data_qs) : '' ?>"
-              onsubmit="return confirm('Ricalcolare keyword, tag, persone, archi e temi di TUTTE le voci?')">
+              data-confirm="Ricalcolare keyword, tag, persone, archi e temi di TUTTE le voci?">
           <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
           <input type="hidden" name="action" value="rebuild">
           <button class="btn" type="submit">Ricostruisci grafo</button>
@@ -99,7 +99,7 @@ $data_qs = http_build_query(array_filter([
     </div>
 
     <div id="map-host" style="margin-top:10px; border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; background:var(--bg)">
-      <canvas id="map-canvas" role="img" aria-label="Mappa delle voci collegate. Le stesse voci, raggruppate per tema, sono nella pagina Temi." style="display:block; width:100%; height:66vh; touch-action:none"></canvas>
+      <canvas id="map-canvas" data-url="<?=h('map_data.php' . ($data_qs !== '' ? '?' . $data_qs : ''))?>" role="img" aria-label="Mappa delle voci collegate. Le stesse voci, raggruppate per tema, sono nella pagina Temi." style="display:block; width:100%; height:66vh; touch-action:none"></canvas>
     </div>
 
     <div class="row" style="margin-top:8px">
@@ -126,7 +126,5 @@ $data_qs = http_build_query(array_filter([
     </div>
   </div>
 
-<script>window.SNIPPET_MAP_DATA_URL = <?= json_encode('map_data.php' . ($data_qs !== '' ? '?' . $data_qs : ''),
-  JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) ?>;</script>
 <script src="assets/map.js"></script>
 <?php page_end(); ?>

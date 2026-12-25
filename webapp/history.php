@@ -57,7 +57,7 @@ $label = (string)($e['title'] ?: first_line((string)$e['body'], 80));
         In ogni riquadro: il testo che c'era, con <del>ciò che è stato tolto</del> e <ins>ciò che è stato aggiunto</ins> subito dopo.<?php endif; ?>
     </div>
     <?php if ($revs): ?>
-    <form method="post" style="margin-top:10px" onsubmit="return confirm('Cancellare per sempre tutte le versioni precedenti? Il testo attuale resta.')">
+    <form method="post" style="margin-top:10px" data-confirm="Cancellare per sempre tutte le versioni precedenti? Il testo attuale resta.">
       <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
       <input type="hidden" name="action" value="delete_all">
       <button class="btn" type="submit">Cancella tutta la cronologia</button>
@@ -77,7 +77,7 @@ $label = (string)($e['title'] ?: first_line((string)$e['body'], 80));
         <input type="hidden" name="id" value="<?=(int)$v['id']?>">
         <button class="btn" type="submit">Ripristina questa versione</button>
       </form>
-      <form method="post" onsubmit="return confirm('Cancellare per sempre questa versione?')">
+      <form method="post" data-confirm="Cancellare per sempre questa versione?">
         <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
         <input type="hidden" name="action" value="delete">
         <input type="hidden" name="id" value="<?=(int)$v['id']?>">

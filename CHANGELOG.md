@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-12-25 (notte) — Accesso: passkey, codici di recupero, registro
+
+Prima parte della quinta tappa. Schema del database dalla versione 10 alla 11,
+con la solita copia prima di migrare. Il bot non cambia.
+
+### Nuovo
+- **Passkey** (`lib_passkey.php`, `passkey.php`): accesso con impronta, volto o
+  PIN. La password continua a funzionare.
+- Pagina **Accesso e sicurezza** (`security.php`): passkey, codici di recupero,
+  doppio passo facoltativo (spento finché non lo si accende), dispositivi,
+  password e registro degli accessi. Password e dispositivi non sono più nel
+  profilo.
+- `bin/snippet_access.php`: accesso d'emergenza dal server.
+
+### Corretto
+- La conferma prima di eliminare tag, persone e altro non compariva se il nome
+  conteneva un apostrofo, e l'eliminazione partiva subito.
+- Disconnettere un dispositivo ne chiude anche la sessione aperta, non solo il
+  «Ricordami».
+
+### Cambiato
+- `deploy/htaccess.sample`: la CSP non ammette più script in linea; aggiunti
+  `Permissions-Policy` e `Cross-Origin-Opener-Policy`; HSTS documentato ma spento.
+- PHP richiede anche il modulo `openssl`.
+
 ## 2026-12-25 (sera) — Umore, luogo, modelli, domanda del giorno, importazione
 
 Terza e ultima parte della terza tappa. Schema del database dalla versione 9

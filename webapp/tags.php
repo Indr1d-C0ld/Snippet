@@ -144,14 +144,14 @@ if ($focus !== '') {
           <input type="hidden" name="ret" value="tags.php?tag=<?=urlencode($focus)?>">
           <button class="btn" type="submit">Segna come <?= $trow['kind'] === 'auto' ? 'manuale' : 'auto' ?></button>
         </form>
-        <form method="post" style="display:inline" onsubmit="return confirm('Eliminare il tag «<?=h($focus)?>» da tutte le voci?')">
+        <form method="post" style="display:inline" data-confirm="Eliminare il tag «<?=h($focus)?>» da tutte le voci?">
           <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
           <input type="hidden" name="action" value="delete">
           <input type="hidden" name="id" value="<?=$tid?>">
           <input type="hidden" name="ret" value="tags.php">
           <button class="btn" type="submit">Elimina</button>
         </form>
-        <form method="post" style="display:inline" onsubmit="return confirm('Eliminare «<?=h($focus)?>» e aggiungerlo alle stopword?')">
+        <form method="post" style="display:inline" data-confirm="Eliminare «<?=h($focus)?>» e aggiungerlo alle stopword?">
           <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
           <input type="hidden" name="action" value="ignore">
           <input type="hidden" name="id" value="<?=$tid?>">
@@ -269,7 +269,7 @@ $n_auto = count($tags) - $n_manual;
               <input type="hidden" name="ret" value="tags.php?sort=<?=h($sort)?>">
               <button class="btn" type="submit"><?= $t['kind'] === 'auto' ? 'Rendi manuale' : 'Rendi automatico' ?></button>
             </form>
-            <form method="post" style="display:inline" onsubmit="return confirm('Eliminare «<?=h((string)$t['name'])?>» e ignorarlo d\'ora in poi?')">
+            <form method="post" style="display:inline" data-confirm="Eliminare «<?=h((string)$t['name'])?>» e ignorarlo d'ora in poi?">
               <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
               <input type="hidden" name="action" value="ignore">
               <input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
@@ -309,7 +309,7 @@ $n_auto = count($tags) - $n_manual;
         <?php endforeach; ?>
       </div>
     <?php endif; ?>
-    <form method="post" style="margin-top:12px" onsubmit="return confirm('Ricalcolare keyword, tag e archi di tutte le voci?')">
+    <form method="post" style="margin-top:12px" data-confirm="Ricalcolare keyword, tag e archi di tutte le voci?">
       <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
       <input type="hidden" name="action" value="rebuild">
       <input type="hidden" name="ret" value="tags.php">

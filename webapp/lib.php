@@ -256,22 +256,26 @@ function local_ymd(string $utc): string {
 if (!defined('SNIPPET_NO_SESSION') && session_status() === PHP_SESSION_NONE) {
   $C = cfg();
 
-  $https = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
-        || (int)($_SERVER['SERVER_PORT'] ?? 0) === 443;
-
   session_name((string)($C['session_name'] ?? 'SNIPPETSESS'));
   session_set_cookie_params([
     'lifetime' => 0,
     'path'     => (string)($C['session_cookie_path'] ?? '/'),
     'httponly' => true,
     'samesite' => 'Lax',
-    'secure'   => $https,
+    'secure'   => request_https(),
   ]);
+  ini_set('session.use_strict_mode', '1');   // un id di sessione inventato altrove non vale
   session_start();
 
   if (empty($_SESSION['csrf'])) {
     $_SESSION['csrf'] = bin2hex(random_bytes(16));
   }
+}
+
+/** La richiesta e' arrivata in HTTPS? */
+function request_https(): bool {
+  return (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
+      || (int)($_SERVER['SERVER_PORT'] ?? 0) === 443;
 }
 
 function csrf_token(): string {
@@ -422,7 +426,7 @@ function login_note_ok(SQLite3 $db, string $ip): void {
  * Eccezione: per REMEMBER_GRACE secondi dopo una rotazione vale ancora il
  * validator precedente. Quando il telefono riapre due schede insieme, la
  * seconda richiesta parte con il cookie vecchio: non e' un furto.
- * Durata: REMEMBER_DAYS dall'ultimo utilizzo. Revocabile da profile.php.
+ * Durata: REMEMBER_DAYS dall'ultimo utilizzo. Revocabile da security.php.
  */
 
 const REMEMBER_COOKIE = 'SNIPPETREM';
@@ -431,11 +435,9 @@ const REMEMBER_GRACE = 120;   // secondi
 
 function remember_set_cookie(string $value, int $expires): void {
   if (headers_sent()) return;
-  $https = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
-        || (int)($_SERVER['SERVER_PORT'] ?? 0) === 443;
   setcookie(REMEMBER_COOKIE, $value, [
     'expires' => $expires, 'path' => (string)(cfg()['session_cookie_path'] ?? '/'),
-    'httponly' => true, 'secure' => $https, 'samesite' => 'Lax',
+    'httponly' => true, 'secure' => request_https(), 'samesite' => 'Lax',
   ]);
 }
 
@@ -454,6 +456,7 @@ function remember_issue(SQLite3 $db, int $uid): void {
   $st->bindValue(':e', gmdate('Y-m-d H:i:s', $exp), SQLITE3_TEXT);
   $st->execute();
   remember_set_cookie($sel . ':' . $val, $exp);
+  $_SESSION['sel'] = $sel;   // revocando il dispositivo finisce anche questa sessione
 }
 
 /** Selector del cookie di questo dispositivo ('' se assente/malformato). */
@@ -501,8 +504,12 @@ function remember_login(): int {
         }
       }
       $db->exec('DELETE FROM auth_tokens WHERE id = ' . (int)$t['id']);   // scaduto, o possibile furto
+      if (strtotime($t['expires_at'] . ' UTC') >= time()) $gone[0] = -1;
       return $gone;
     });
+    require_once __DIR__ . '/lib_access.php';
+    if ($uid < 0) { access_log($db, 'theft', false); $uid = 0; }
+    elseif ($uid > 0) access_log($db, 'remember');
     if ($cookie !== null) remember_set_cookie($cookie, $exp);
     return $uid;
   } catch (Throwable $e) {
@@ -526,7 +533,8 @@ function remember_forget(): void {
 /**
  * Riga dell'utente autenticato (id, username, role, disabled) o null.
  * Riallinea la sessione a ogni richiesta e la invalida se l'utente e' stato
- * disabilitato o rimosso. Senza sessione, prova il cookie "Ricordami".
+ * disabilitato o rimosso, o se da un altro dispositivo e' stata chiusa questa
+ * sessione. Senza sessione, prova il cookie "Ricordami".
  */
 function auth_user(): ?array {
   static $cache = null;
@@ -537,6 +545,8 @@ function auth_user(): ?array {
     if ($uid > 0) {
       session_regenerate_id(true);
       $_SESSION['uid'] = $uid;
+      $_SESSION['sel'] = remember_selector();
+      $_SESSION['epoch'] = access_epoch(db_ro());
     }
   }
   if (empty($_SESSION['uid'])) { $cache = false; return null; }
@@ -545,11 +555,17 @@ function auth_user(): ?array {
     $st = $db->prepare('SELECT id, username, role, disabled, created_at, last_login_at FROM users WHERE id = :id');
     $st->bindValue(':id', (int)$_SESSION['uid'], SQLITE3_INTEGER);
     $r = $st->execute()->fetchArray(SQLITE3_ASSOC);
+    if ((int)($_SESSION['epoch'] ?? 0) !== access_epoch($db)) $r = false;
+    if ($r && !empty($_SESSION['sel'])) {
+      $st = $db->prepare('SELECT 1 FROM auth_tokens WHERE selector = :s');
+      $st->bindValue(':s', (string)$_SESSION['sel'], SQLITE3_TEXT);
+      if (!$st->execute()->fetchArray()) $r = false;
+    }
   } catch (Throwable $e) {
     $r = false;
   }
   if (!$r || (int)$r['disabled'] === 1) {
-    $_SESSION = [];
+    $_SESSION = ['csrf' => bin2hex(random_bytes(16))];
     $cache = false;
     return null;
   }
@@ -557,6 +573,11 @@ function auth_user(): ?array {
   $_SESSION['role']  = $r['role'];
   $cache = $r;
   return $r;
+}
+
+/** Cresce quando si chiudono tutte le sessioni: quelle con un numero vecchio non valgono. */
+function access_epoch(SQLite3 $db): int {
+  return (int)kv_get($db, 'access.epoch', '0');
 }
 
 function current_user(): string { return (string)($_SESSION['uname'] ?? ''); }

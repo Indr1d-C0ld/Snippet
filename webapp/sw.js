@@ -8,10 +8,11 @@
 
 importScripts('assets/store.js');
 
-const CACHE = 'snippet-v5';
+const CACHE = 'snippet-v6';
 const PRECACHE = [
   'assets/style.css',
   'assets/theme.js',
+  'assets/page.js',
   'assets/store.js',
   'assets/files.js',
   'assets/pwa.js',

@@ -83,7 +83,7 @@ notice($flash); ?>
             <b class="grow"><?=h((string)$t['name'])?></b>
             <a class="btn" href="compose.php?modello=<?=(int)$t['id']?>">Usa</a>
             <a class="btn" href="templates.php?id=<?=(int)$t['id']?>#modello">Modifica</a>
-            <form method="post" class="inline" onsubmit="return confirm('Eliminare questo modello? Le voci già scritte restano.')"><?=$hidden('delete', (int)$t['id'])?>
+            <form method="post" class="inline" data-confirm="Eliminare questo modello? Le voci già scritte restano."><?=$hidden('delete', (int)$t['id'])?>
               <button class="btn" type="submit" aria-label="Elimina il modello <?=h((string)$t['name'])?>">Elimina</button></form>
           </li>
         <?php endforeach; ?>

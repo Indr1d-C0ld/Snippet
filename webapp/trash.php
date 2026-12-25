@@ -59,7 +59,7 @@ $items = trash_list(db_ro());
               <input type="hidden" name="id" value="<?=(int)$x['id']?>">
               <button class="btn" type="submit">Ripristina</button>
             </form>
-            <form method="post" onsubmit="return confirm('Eliminare per sempre questa voce e i suoi allegati?')">
+            <form method="post" data-confirm="Eliminare per sempre questa voce e i suoi allegati?">
               <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
               <input type="hidden" name="action" value="purge">
               <input type="hidden" name="id" value="<?=(int)$x['id']?>">
@@ -68,7 +68,7 @@ $items = trash_list(db_ro());
           </div>
         </div>
       <?php endforeach; ?>
-      <form method="post" style="margin-top:14px" onsubmit="return confirm('Eliminare per sempre tutte le voci nel cestino?')">
+      <form method="post" style="margin-top:14px" data-confirm="Eliminare per sempre tutte le voci nel cestino?">
         <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
         <input type="hidden" name="action" value="empty">
         <button class="btn" type="submit">Svuota il cestino</button>

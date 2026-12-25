@@ -91,9 +91,19 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
   un'importazione non crea doppioni.
 
 **Proteggere**
+
+![Pagina di accesso con il pulsante per la passkey, sul telefono; pagina Accesso e sicurezza in tema scuro; codici di recupero appena generati](docs/img/accesso.png)
+
+- **Passkey**: si entra con impronta, volto o PIN del dispositivo. La verifica è
+  in PHP puro, senza librerie né servizi esterni. La password resta come riserva.
+- **Doppio passo** facoltativo: con la password serve anche una passkey o uno dei
+  dieci **codici di recupero**, validi una volta sola.
+- **Registro degli accessi**, riusciti e falliti, tenuto un anno; dispositivi
+  ricordati da disconnettere uno per uno o tutti insieme. Per cambiare passkey,
+  codici o password bisogna aver confermato da poco la propria identità.
 - Mono-utente; sessione isolata dalle altre app del dominio; login con
-  throttling; "Ricordami" a token ruotati (selector/validator, furto rilevato,
-  revocabile per dispositivo); CSRF, CSP, `.htaccess` restrittivo.
+  throttling; "Ricordami" a token ruotati (selector/validator, furto rilevato);
+  CSRF, `.htaccess` restrittivo e una CSP che non ammette script in linea.
 - Bot vincolato agli ID ammessi, con gate PIN a finestra fissa.
 - API solo da loopback con bearer token; servizio ML senza accesso alla rete.
 
@@ -153,6 +163,8 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 | `webapp/nav.php` · `more.php` · `lib_view.php` · `lib_icons.php` | struttura comune delle pagine, menu del telefono, voci da leggere e ricordi, icone |
 | `webapp/assets/style.css` · `assets/theme.js` | veste "Quaderno", tema chiaro e scuro |
 | `webapp/history.php` · `trash.php` | cronologia di una voce, cestino |
+| `webapp/security.php` · `login.php` · `lib_access.php` | accesso e sicurezza: codici, doppio passo, dispositivi, password, registro |
+| `webapp/passkey.php` · `lib_passkey.php` · `assets/passkey.js` | passkey (WebAuthn): registrazione e verifica |
 | `webapp/lib.php` | configurazione, DB, **migrazioni**, sessione, "Ricordami", utenti |
 | `webapp/lib_nlp.php` | **unica** pipeline: direttive, termini, TF-IDF, tag, persone, correlazioni, temi, rendering |
 | `webapp/lib_stem.php` · `lib_ml.php` · `lib_links.php` · `lib_search.php` · `lib_export.php` | stemmer, client ML, anteprime link, motore di ricerca, esportazione |
@@ -166,6 +178,7 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 | `bot/snippet_bot.py` | bot Telegram: cattura, navigazione, modifica, trascrizione, notifiche |
 | `ml/snippet_ml.py` | servizio locale: `/embed` (e5-small ONNX) e `/transcribe` (whisper.cpp) |
 | `bin/snippet_maintenance.php` | manutenzione notturna: cestino scaduto, vocali in sospeso, anteprime, ricostruzione completa |
+| `bin/snippet_access.php` | accesso d'emergenza dal server |
 | `bin/make_icons.php` | icone dell'app, dal disegno in `lib_icons.php` |
 | `bin/snippet_backup.sh` | copia locale di database e allegati, verificata, con rotazione |
 | `tests/` · `.github/workflows/test.yml` | test automatici, eseguiti anche da GitHub a ogni push |
@@ -248,6 +261,22 @@ Sono sullo stesso disco: per proteggersi da un guasto vanno copiate anche
 altrove. Una voce eliminata per sempre resta nelle copie finché non ruotano, e
 nella copia `snippet.prima-di-v*.db` fatta prima di un aggiornamento, che si
 può cancellare quando tutto è a posto.
+
+### Passkey, HTTPS e accesso d'emergenza
+
+Le passkey richiedono HTTPS e il modulo `openssl` di PHP, e valgono solo per il
+nome di dominio su cui sono state create: se il dominio cambia, si entra con la
+password e se ne creano di nuove. `deploy/htaccess.sample` contiene, commentata,
+la riga HSTS: vale per tutto il dominio e tutte le sue porte, quindi va attivata
+solo se nient'altro lì risponde in HTTP.
+
+Se non si riesce più a entrare, dal server:
+
+```bash
+sudo -u www-data php bin/snippet_access.php --status          # passkey, codici, ultimi accessi
+sudo -u www-data php bin/snippet_access.php --password-only   # spegne il doppio passo
+sudo -u www-data php bin/snippet_access.php --new-password    # nuova password, chiude tutte le sessioni
+```
 
 ### Importare un archivio grande
 

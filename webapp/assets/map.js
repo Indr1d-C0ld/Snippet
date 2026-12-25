@@ -53,7 +53,7 @@
 
   /* ---- caricamento dati ---- */
   function load() {
-    var url = window.SNIPPET_MAP_DATA_URL || 'map_data.php';
+    var url = document.getElementById('map-canvas').dataset.url || 'map_data.php';
     statusEl.textContent = 'Carico il grafo…';
     fetch(url, { credentials: 'same-origin' })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
