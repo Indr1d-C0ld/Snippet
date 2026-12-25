@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/lib_nlp.php';
+require __DIR__ . '/lib_files.php';
 require __DIR__ . '/nav.php';
 require __DIR__ . '/lib_view.php';
 require_login();
@@ -52,11 +53,12 @@ page_start('Oggi', 'today', ['sub' => day_long($today), 'margin' => true]);
     <div class="lato"><?=icon('scrivi', 2)?></div>
     <div id="draftBox" hidden></div>
     <div id="queueBox" hidden></div>
-    <form method="post" action="compose.php" class="rapida" id="composeForm" data-draft="compose">
+    <form method="post" action="compose.php" class="rapida" id="composeForm" enctype="multipart/form-data" data-draft="compose">
       <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
       <input type="hidden" name="client_id" value="<?=bin2hex(random_bytes(12))?>">
       <textarea name="body" aria-label="Scrivi una voce" placeholder="A cosa stai pensando?"></textarea>
       <div class="azioni">
+        <?php attach_controls(); ?>
         <a href="compose.php">Aggiungi titolo e tag</a>
         <span class="meta" id="draftState" role="status"></span>
         <button class="btn go" type="submit">Salva</button>

@@ -2,12 +2,18 @@
    Servito dalla root della webapp (scope = tutta l'app). Rete per prima, sia
    per gli asset (con copia in cache) sia per le navigazioni (con fallback
    offline.html). Allegati e dati del diario non finiscono mai in cache.
-   Non tocca mai le richieste non-GET (POST verso ingest/compose). */
+   Delle richieste non-GET tocca solo share.php: i contenuti condivisi da
+   un'altra app restano sul dispositivo e finiscono nel modulo di scrittura,
+   dove si salvano a mano. Cosi' funziona anche senza rete. */
 
-const CACHE = 'snippet-v3';
+importScripts('assets/store.js');
+
+const CACHE = 'snippet-v4';
 const PRECACHE = [
   'assets/style.css',
   'assets/theme.js',
+  'assets/store.js',
+  'assets/files.js',
   'assets/pwa.js',
   'assets/app.js',
   'assets/map.js',
@@ -36,6 +42,10 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;
+  if (req.method === 'POST' && new URL(req.url).pathname === new URL('share.php', self.registration.scope).pathname) {
+    e.respondWith(receive(req));
+    return;
+  }
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
@@ -66,3 +76,20 @@ self.addEventListener('fetch', (e) => {
       .catch(() => caches.match(req).then((hit) => hit || Response.error()))
   );
 });
+
+async function receive(req) {
+  const to = (p) => Response.redirect(new URL(p, self.registration.scope), 303);
+  // la condivisione del sistema non ha una pagina di provenienza; un altro sito si'
+  if (req.referrer && !req.referrer.startsWith('about:') && new URL(req.referrer).origin !== location.origin) return to('compose.php');
+  try {
+    const f = await req.formData();
+    const text = (k) => { const v = f.get(k); return typeof v === 'string' ? v : ''; };
+    const files = f.getAll('files').filter((x) => typeof x !== 'string' && x.size);
+    if (files.length || text('text') || text('url') || text('title')) {
+      await self.snippetStore('shared', 'readwrite', (s) => s.add({ title: text('title'), text: text('text'), url: text('url'), files, ts: Date.now() }));
+    }
+    return to('compose.php');
+  } catch (e) {
+    return to('share.php');
+  }
+}

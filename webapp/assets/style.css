@@ -224,6 +224,31 @@ summary { cursor: pointer; }
 .draft-item { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 10px; overflow-wrap: anywhere; }
 .draft-item .btns { margin-top: 8px; }
 #queueBox > .btn { margin-top: 12px; }
+
+.allega { display: flex; flex-wrap: wrap; gap: 8px; }
+.allega[aria-busy="true"] { opacity: .6; }
+.scegli { position: relative; }
+.scegli input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 0; }
+.scegli:focus-within { outline: 2px solid var(--link); outline-offset: 2px; }
+form.trascina { outline: 2px dashed var(--accent); outline-offset: 6px; }
+.allegati { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+.allegati[hidden] { display: none; }
+.allegati li { display: flex; align-items: center; gap: 12px; margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.allegati img { width: 52px; height: 52px; object-fit: cover; border-radius: var(--radius); }
+.allegati .nome { flex: 1; min-width: 0; }
+.allegati .nome b { display: block; font: 700 .94rem/1.4 var(--ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.allegati audio { margin-top: 6px; }
+.togli { width: 40px; height: 40px; padding: 0; font-size: 1.2rem; flex: none; }
+.registra { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--surface); }
+.registra .tempo { font-variant-numeric: tabular-nums; font-weight: 700; }
+.registra .btns { margin-left: auto; }
+.punto { width: 12px; height: 12px; background: var(--accent); }
+@media (prefers-reduced-motion: no-preference) { .punto { animation: punto 1.2s steps(2, jump-none) infinite; } }
+@keyframes punto { to { opacity: .25; } }
+#attachForm { margin-top: 14px; }
+.card li:has(> form.inline) { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+.card li > form.inline { margin-left: auto; }
+.card li > a { overflow-wrap: anywhere; }
 #pwa-toast {
   position: fixed; left: 50%; bottom: calc(16px + var(--tabs)); transform: translateX(-50%); z-index: 9999;
   width: max-content; max-width: 92%; padding: 10px 16px;
@@ -260,6 +285,7 @@ summary { cursor: pointer; }
 .foto img { display: block; width: 100%; border-radius: var(--radius); background: var(--border); }
 .foto.n1 img { width: auto; max-width: 100%; max-height: 70vh; }
 .foto.n2 img, .foto.n3 img { height: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+video { display: block; max-width: 100%; max-height: 70vh; margin-top: 12px; border-radius: var(--radius); background: #000; }
 audio { display: block; width: 100%; max-width: 520px; margin-top: 12px; }
 
 /* pagina Oggi */

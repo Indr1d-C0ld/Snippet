@@ -24,6 +24,15 @@ echo json_encode([
     ['src' => 'assets/icon-512.png', 'sizes' => '512x512', 'type' => 'image/png'],
     ['src' => 'assets/icon-maskable-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'maskable'],
   ],
+  // "Condividi" da un'altra app: vedi receive() in sw.js
+  'share_target' => [
+    'action' => 'share.php', 'method' => 'POST', 'enctype' => 'multipart/form-data',
+    'params' => [
+      'title' => 'title', 'text' => 'text', 'url' => 'url',
+      'files' => [['name' => 'files', 'accept' => ['image/*', 'audio/*', 'video/*', 'application/pdf', 'text/*',
+        'application/zip', '.md', '.docx', '.xlsx', '.odt', '.ods', '.gpx']]],
+    ],
+  ],
   'shortcuts' => [
     ['name' => 'Oggi',   'url' => 'today.php'],
     ['name' => 'Scrivi', 'url' => 'compose.php'],

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/lib_nlp.php';
+require __DIR__ . '/lib_files.php';
 require __DIR__ . '/nav.php';
 require __DIR__ . '/lib_view.php';
 require_login();
@@ -18,7 +19,18 @@ if ($eid === null) { not_found('Voce non trovata'); }
 
 /* -------- azioni POST (pin / archivia / elimina) -------- */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-  if (!csrf_check()) { http_response_code(403); die('CSRF non valido'); }
+  $ajax = ($_POST['ajax'] ?? '') === '1' || upload_overflow();
+  $json = static function (array $x, int $code = 200): never {
+    http_response_code($code);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($x, JSON_UNESCAPED_UNICODE);
+    exit;
+  };
+  if (upload_overflow()) $json(['ok' => false, 'error' => 'insieme sono troppo grandi, il massimo per invio è ' . fmt_bytes(upload_limits()['post'])], 413);
+  if (!csrf_check()) {
+    if ($ajax) $json(['ok' => false, 'csrf' => csrf_token(), 'error' => 'Pagina scaduta.'], 403);
+    http_response_code(403); die('CSRF non valido');
+  }
   $action = (string)($_POST['action'] ?? '');
   $dbw = db_rw();
   if ($action === 'pin' || $action === 'unpin') {
@@ -59,6 +71,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $res = entry_delete($dbw, $eid, current_user());
     flash_set('ok', "«{$res['label']}» è nel cestino: puoi ripristinarla entro {$res['days']} giorni.");
     header('Location: trash.php'); exit;
+  }
+  if ($action === 'attach') {
+    try {
+      $files = uploads_collect();
+      if (!$files) throw new RuntimeException('Nessun allegato scelto.');
+      // lo stesso invio arrivato due volte (risposta persa per strada) non raddoppia
+      $have = [];
+      $r = $dbw->query('SELECT path, bytes FROM attachments WHERE entry_id=' . $eid);
+      while ($x = $r->fetchArray(SQLITE3_ASSOC)) $have[(int)$x['bytes']][] = (string)$x['path'];
+      $files = array_values(array_filter($files, static function ($f) use ($have) {
+        foreach ($have[$f['size']] ?? [] as $p) {
+          $full = attachment_path($p);
+          if ($full !== null && hash_file('sha256', $full) === hash_file('sha256', $f['tmp'])) return false;
+        }
+        return true;
+      }));
+      db_tx($dbw, static fn() => files_store($dbw, $eid, $files));
+      flash_set('ok', count($files) === 1 ? 'Allegato aggiunto.' : count($files) . ' allegati aggiunti.');
+      if ($ajax) $json(['ok' => true]);
+    } catch (Throwable $ex) {
+      files_undo();
+      if ($ajax) $json(['ok' => false, 'error' => $ex->getMessage()], 422);
+      flash_set('err', $ex->getMessage());
+    }
+    header('Location: ' . entry_url($ref)); exit;
+  }
+  if ($action === 'detach') {
+    $name = attachment_delete($dbw, $eid, (int)($_POST['id'] ?? 0));
+    flash_set($name !== null ? 'ok' : 'err', $name !== null ? "Allegato «{$name}» eliminato." : 'Allegato non trovato.');
+    header('Location: ' . entry_url($ref)); exit;
+  }
+  if ($action === 'transcribe') {
+    // chiesto da questa pagina; prosegue anche se nel frattempo la si chiude
+    ignore_user_abort(true);
+    set_time_limit(0);
+    $user = current_user();
+    session_write_close();
+    $n = ['done' => 0, 'error' => 0, 'busy' => 0, 'retry' => 0];
+    foreach (transcribe_waiting($dbw, $eid) as $id) $n[attachment_transcribe($dbw, $id, $user)]++;
+    $json(['ok' => true] + $n);
   }
   if ($action === 'links_fetch') {
     // chiesto da questa pagina dopo il caricamento: il salvataggio non aspetta la rete
@@ -154,6 +206,9 @@ $attachments = [];
 $rs = $db->query('SELECT id, kind, orig_name, mime, bytes, transcript, transcript_status FROM attachments WHERE entry_id=' . $eid . ' ORDER BY id ASC');
 while ($rs && ($r = $rs->fetchArray(SQLITE3_ASSOC))) $attachments[] = $r;
 
+// i vocali di Telegram li trascrive il bot, che risponde in chat
+$transcribe = ml_enabled() && transcribe_waiting($db, $eid) !== [];
+
 $notes = [];
 $rs = $db->query('SELECT id, note, author, created_at, updated_at FROM notes WHERE entry_id=' . $eid . ' ORDER BY created_at DESC');
 while ($rs && ($r = $rs->fetchArray(SQLITE3_ASSOC))) $notes[] = $r;
@@ -190,6 +245,9 @@ function brief_label(?array $b): string {
       <div style="height:20px"></div>
       <div class="entry-body lungo"><?= entry_render_body((string)$e['body']) ?></div>
       <?php render_media($e, $attachments); ?>
+      <?php if (in_array('pending', array_column($attachments, 'transcript_status'), true)): ?>
+        <p class="meta" role="status" data-stato="pending" style="margin-top:8px">Trascrizione in corso: il testo comparirà qui.</p>
+      <?php endif; ?>
 
       <hr>
       <div class="btns">
@@ -390,24 +448,50 @@ function brief_label(?array $b): string {
     </div>
     <?php endif; ?>
 
-    <?php if ($attachments): ?>
     <div class="card">
       <h2>Allegati</h2>
+      <?php if ($attachments): ?>
       <ul class="small" style="margin-top:8px">
         <?php foreach ($attachments as $a): ?>
           <li>
             <a href="attachment.php?id=<?= (int)$a['id'] ?>"><?=h((string)($a['orig_name'] ?: $a['kind']))?></a>
-            <span class="meta"><?=h((string)$a['kind'])?><?php if (!empty($a['bytes'])): ?> · <?= (int)round($a['bytes']/1024) ?> KB<?php endif; ?>
-              <?= ['pending' => ' · trascrizione in corso', 'done' => ' · trascritto', 'error' => ' · non trascritto'][(string)($a['transcript_status'] ?? '')] ?? '' ?></span>
+            <span class="meta"><?=h(['photo' => 'foto', 'voice' => 'vocale', 'audio' => 'audio', 'video' => 'video'][(string)$a['kind']] ?? 'documento')?><?php if (!empty($a['bytes'])): ?> · <?=h(fmt_bytes((int)$a['bytes']))?><?php endif; ?><span data-stato="<?=h((string)$a['transcript_status'])?>"><?= ['pending' => ' · trascrizione in corso', 'done' => ' · trascritto', 'error' => ' · non trascritto'][(string)($a['transcript_status'] ?? '')] ?? '' ?></span></span>
+            <form method="post" class="inline" onsubmit="return confirm('Eliminare per sempre questo allegato? Il testo della voce resta.')">
+              <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+              <input type="hidden" name="action" value="detach">
+              <input type="hidden" name="id" value="<?= (int)$a['id'] ?>">
+              <button class="btn togli" type="submit" aria-label="Elimina l'allegato <?=h((string)($a['orig_name'] ?: $a['kind']))?>">×</button>
+            </form>
           </li>
         <?php endforeach; ?>
       </ul>
+      <?php endif; ?>
+      <form method="post" enctype="multipart/form-data" id="attachForm" data-key="attach:<?=$eid?>">
+        <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+        <input type="hidden" name="action" value="attach">
+        <?php attach_controls(); ?>
+        <div class="azioni"><span class="meta" id="attachState" role="status"></span><button class="btn go" type="submit">Aggiungi alla voce</button></div>
+      </form>
     </div>
-    <?php endif; ?>
   </div>
 </div>
 
 <script>
+<?php if ($transcribe): ?>
+(async () => {   // vocali appena caricati
+  const fd = new FormData();
+  fd.set('csrf', '<?=h(csrf_token())?>');
+  fd.set('action', 'transcribe');
+  try {
+    const j = await (await fetch(location.href, { method: 'POST', body: fd })).json();
+    const busy = document.querySelector('#noteForm textarea').value.trim() !== '' || document.querySelector('.allegati:not([hidden]), .registra')
+      || [...document.querySelectorAll('audio')].some((a) => !a.paused);
+    if (j.done + j.error > 0 && !busy) { location.reload(); return; }
+    const say = j.done ? 'trascritto: ricarica la pagina per leggerlo' : j.error ? 'non trascritto' : j.retry ? 'trascrizione rimandata a stanotte' : '';
+    if (say) document.querySelectorAll('[data-stato="pending"]').forEach((s) => { s.textContent = s.matches('p') ? say[0].toUpperCase() + say.slice(1) + '.' : ' · ' + say; });
+  } catch (e) { /* ci pensa la manutenzione notturna */ }
+})();
+<?php endif; ?>
 <?php if ($links_pending): ?>
 (async () => {   // anteprime dei link appena citati
   const fd = new FormData();

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
+require __DIR__ . '/lib_files.php';
 require_login();
 
 $id = (int)($_GET['id'] ?? 0);
@@ -12,11 +13,8 @@ $st->bindValue(':i', $id, SQLITE3_INTEGER);
 $a = $st->execute()->fetchArray(SQLITE3_ASSOC);
 if (!$a) { http_response_code(404); die('allegato non trovato'); }
 
-$base = realpath((string)cfg()['attachments_dir']);
-$full = $base !== false ? realpath($base . '/' . (string)$a['path']) : false;
-if ($base === false || $full === false || !str_starts_with($full, $base . DIRECTORY_SEPARATOR)) {
-  http_response_code(404); die('file non disponibile');
-}
+$full = attachment_path((string)$a['path']);
+if ($full === null) { http_response_code(404); die('file non disponibile'); }
 
 /**
  * Il MIME arriva dal client di ingest (Telegram) ed e' quindi dato non fidato:

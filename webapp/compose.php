@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/lib_nlp.php';
+require __DIR__ . '/lib_files.php';
 require __DIR__ . '/nav.php';
 require_login_keep('title', 'body', 'tags');
 
@@ -13,12 +14,13 @@ $tags_val = '';
 $client_id = bin2hex(random_bytes(16));   // riconosce lo stesso invio arrivato due volte
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-  $ajax = ($_POST['ajax'] ?? '') === '1';
+  $ajax = ($_POST['ajax'] ?? '') === '1' || upload_overflow();
   $body_val  = str_replace("\r\n", "\n", (string)($_POST['body'] ?? ''));
   $title_val = trim((string)($_POST['title'] ?? ''));
   $tags_val  = trim((string)($_POST['tags'] ?? ''));
 
   try {
+    if (upload_overflow()) throw new RuntimeException('Gli allegati insieme sono troppo grandi: il massimo per invio è ' . fmt_bytes(upload_limits()['post']) . '.');
     if (!csrf_check()) {
       if ($ajax) {
         // token scaduto ma accesso valido: pwa.js riprova con quello nuovo
@@ -30,7 +32,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       http_response_code(403);
       throw new RuntimeException(CSRF_RETRY_MSG);
     }
-    if (trim($body_val) === '') {
+    $files = uploads_collect();
+    if (trim($body_val) === '' && !$files) {
       throw new RuntimeException('Scrivi qualcosa prima di salvare.');
     }
     $tags = [];
@@ -41,14 +44,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $db = db_rw();
     $res = entry_save($db, [
-      'raw'    => $body_val,
+      'raw'    => trim($body_val) !== '' ? $body_val : ENTRY_PLACEHOLDER,
       'title'  => $title_val,
       'tags'   => $tags,
       'author' => current_user(),
       'source' => 'web',
       'client_id'  => (string)($_POST['client_id'] ?? ''),
       'created_at' => compose_written_at($_POST['written_at'] ?? null),
-    ]);
+      'files_key'  => files_key($files),
+    ], static function (int $eid) use ($db, $files): void {
+      files_store($db, $eid, $files);   // nella stessa transazione della voce
+    });
     // le anteprime dei link citati le chiede entry.php, dopo: scaricarle qui
     // farebbe aspettare il salvataggio anche decine di secondi
     if ($ajax) {
@@ -60,6 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     header('Location: ' . entry_url($res['slug']));
     exit;
   } catch (Throwable $e) {
+    files_undo();
     $err = $e->getMessage();
     if ($ajax) {
       http_response_code(422);
@@ -100,7 +107,7 @@ try {
   <div id="draftBox" hidden></div>
   <div id="queueBox" hidden></div>
 
-  <form method="post" class="compose" id="composeForm" data-draft="compose">
+  <form method="post" class="compose" id="composeForm" enctype="multipart/form-data" data-draft="compose">
     <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
     <input type="hidden" name="client_id" value="<?=h($client_id)?>">
 
@@ -113,6 +120,7 @@ try {
     </div>
 
     <div class="azioni">
+      <?php attach_controls(); ?>
       <span class="meta" id="draftState" role="status">Le keyword e le correlazioni vengono calcolate al salvataggio.</span>
       <button class="btn go" type="submit">Salva</button>
     </div>

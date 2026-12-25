@@ -9,6 +9,7 @@ import contextlib
 import html
 import http.client
 import http.cookiejar
+import http.server
 import json
 import os
 import re
@@ -110,17 +111,57 @@ def bot(cmd, **kw):
                                 {"Authorization": "Bearer " + TOKEN, "Content-Type": "application/json"})[1])
 
 
+class FintoML(http.server.BaseHTTPRequestHandler):
+    """Servizio ML finto: trascrive sempre la stessa frase, non calcola vettori."""
+    calls = []
+    answer = (200, {"ok": True, "text": "Comprare il pane di segale"})
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        code, d = 503, {"ok": False, "error": "spento"}
+        if self.path == "/transcribe":
+            FintoML.calls.append(body)
+            code, d = self.answer
+        d = json.dumps(d).encode()
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(d)))
+        self.end_headers()
+        self.wfile.write(d)
+
+
+def upload(page, fields, files):
+    """Modulo con allegati: files = [(campo, nome, tipo dichiarato, contenuto), ...]"""
+    b = "confine5678"
+    data = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+                    for k, v in {"csrf": WEB.csrf(), "ajax": "1", **fields}.items())
+    for field, name, mime, content in files:
+        data += (f'--{b}\r\nContent-Disposition: form-data; name="{field}[]"; filename="{name}"\r\n'
+                 f"Content-Type: {mime}\r\n\r\n").encode() + content + b"\r\n"
+    st, body = WEB(page, data + f"--{b}--\r\n".encode(), {"Content-Type": "multipart/form-data; boundary=" + b})
+    return st, json.loads(body)
+
+
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+                    "0000000d49444154789c6360000002000001e221bc330000000049454e44ae426082")
+WEBM = bytes.fromhex("1a45dfa39f4286810142f7810142f2810442f381084282847765626d4287810442858102") + b"\0" * 200
+
+
 def setUpModule():
-    global SERVER, WEB
+    global SERVER, WEB, ML
+    ML = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FintoML)
+    threading.Thread(target=ML.serve_forever, daemon=True).start()
     (TMP / "att").mkdir()
     (TMP / "log").mkdir()
     (TMP / "sess").mkdir()
     (TMP / "config.php").write_text(f"""<?php return ['db_path' => '{TMP}/t.db', 'attachments_dir' => '{TMP}/att',
       'log_dir' => '{TMP}/log', 'ingest_token' => '{TOKEN}', 'ingest_allow_ip' => ['127.0.0.1'],
-      'ingest_bootstrap_from' => [7], 'timezone' => 'Europe/Rome', 'site_name' => 'prova', 'ml_url' => '',
+      'ingest_bootstrap_from' => [7], 'timezone' => 'Europe/Rome', 'site_name' => 'prova', 'ml_url' => 'http://127.0.0.1:{ML.server_port}',
       'link_fetch' => false, 'session_name' => 'SNIPPETSESS', 'session_cookie_path' => '/'];""")
     SERVER = subprocess.Popen(
-        [PHP, "-d", "display_errors=1", "-d", f"session.save_path={TMP}/sess", "-S", f"127.0.0.1:{PORT}", "-t", str(ROOT / "webapp")],
+        [PHP, "-d", "display_errors=1", "-d", "upload_max_filesize=1M", "-d", "post_max_size=3M", "-d", f"session.save_path={TMP}/sess", "-S", f"127.0.0.1:{PORT}", "-t", str(ROOT / "webapp")],
         env={**os.environ, "SNIPPET_CONFIG": str(TMP / "config.php"), "PHP_CLI_SERVER_WORKERS": "4"},
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     for _ in range(100):
@@ -136,6 +177,8 @@ def tearDownModule():
     import signal
     os.killpg(SERVER.pid, signal.SIGTERM)
     SERVER.wait(10)
+    ML.shutdown()
+    ML.server_close()
     shutil.rmtree(TMP)
 
 
@@ -261,6 +304,91 @@ class Ricordami(unittest.TestCase):
         self.assertEqual(db("SELECT COUNT(*) FROM auth_tokens WHERE selector = ?", old.split(":")[0]), [(0,)])
 
 
+class Allegati(unittest.TestCase):
+    def files(self, slug):
+        return db("SELECT a.kind, a.mime, a.orig_name, a.transcript_status, a.path FROM attachments a "
+                  "JOIN entries e ON e.id = a.entry_id WHERE e.slug = ? ORDER BY a.id", slug)
+
+    def test_tipo_dal_contenuto(self):
+        st, j = upload("compose.php", {"body": "tipi", "client_id": "tipi-0001"}, [
+            ("files", "a.png", "image/png", PNG),
+            ("files", "finta.png", "image/png", b"<html><script>alert(1)</script></html>"),
+            ("files", "b.svg", "image/png", b'<svg xmlns="http://www.w3.org/2000/svg"></svg>'),
+            ("voice", "../../vocale.webm", "audio/webm", WEBM)])
+        self.assertEqual((st, j["ok"]), (200, True), j)
+        rows = self.files(j["slug"])
+        self.assertEqual([r[0] for r in rows], ["photo", "document", "document", "voice"], rows)
+        self.assertEqual((rows[3][1], rows[3][3]), ("audio/webm", "pending"))
+        self.assertNotIn("/", rows[3][2])
+        for r in rows:
+            self.assertTrue((TMP / "att" / r[4]).is_file())
+        ids = [x[0] for x in db("SELECT id FROM attachments WHERE orig_name IN ('finta.png', 'b.svg')")]
+        for i in ids:
+            WEB(f"attachment.php?id={i}")
+            self.assertEqual((WEB.headers["Content-Type"], WEB.headers["Content-Disposition"].split(";")[0]),
+                             ("application/octet-stream", "attachment"))
+
+    def test_stesso_invio_due_volte(self):
+        f = [("files", "a.png", "image/png", PNG)]
+        a = upload("compose.php", {"body": "una volta", "client_id": "doppio-0001"}, f)[1]
+        b = upload("compose.php", {"body": "una volta", "client_id": "doppio-0001"}, f)[1]
+        c = upload("compose.php", {"body": "una volta", "client_id": "doppio-0001"}, f + [("files", "n.txt", "text/plain", b"x")])[1]
+        self.assertEqual(a["slug"], b["slug"])
+        self.assertEqual(len(self.files(a["slug"])), 1)
+        self.assertNotEqual(a["slug"], c["slug"], "allegati diversi: e' un'altra voce, non si perdono")
+
+    def test_troppo_grandi(self):
+        n = db("SELECT COUNT(*) FROM entries")
+        st, j = upload("compose.php", {"body": "grande"}, [("files", "g.bin", "x/y", b"\1" * 1_200_000)])
+        self.assertEqual((st, j["ok"]), (422, False))
+        self.assertIn("1 MB per file", j["error"])
+        # oltre post_max_size PHP scarta tutto: non va scambiato per una pagina scaduta
+        try:
+            st, j = upload("compose.php", {"body": "enorme"}, [("files", f"{i}.bin", "x/y", b"\1" * 900_000) for i in range(4)])
+            self.assertEqual((st, j["ok"]), (422, False))
+            self.assertIn("troppo grandi", j["error"])
+        except (AssertionError, ValueError) as e:       # display_errors aggiunge l'avviso di PHP
+            self.assertIn("exceeds the limit", str(e) + WEB.raw.decode())
+        self.assertEqual(db("SELECT COUNT(*) FROM entries"), n, "niente voce senza i suoi allegati")
+
+    def test_vocale_trascritto(self):
+        FintoML.calls.clear()
+        j = upload("compose.php", {"body": "", "title": "Spesa"}, [("voice", "v.webm", "audio/webm", WEBM)])[1]
+        page = "entry.php?e=" + j["slug"]
+        self.assertNotIn("(allegato senza testo)", re.sub(r"(?s)<title>.*?</title>|<h1>.*?</h1>", "", WEB(page)[1]))
+        FintoML.answer = (503, {"ok": False, "error": "spento"})
+        do = lambda: json.loads(WEB(page, {"csrf": WEB.csrf(), "action": "transcribe"})[1])   # noqa: E731
+        self.assertEqual((do()["retry"], self.files(j["slug"])[0][3]), (1, "pending"), "servizio spento: si riprova")
+        FintoML.answer = (200, {"ok": True, "text": "Comprare il pane di segale"})
+        self.assertEqual(do()["done"], 1)
+        self.assertEqual(do(), {"ok": True, "done": 0, "error": 0, "busy": 0, "retry": 0})
+        self.assertEqual(FintoML.calls, [WEBM, WEBM])
+        self.assertEqual(db("SELECT title, body FROM entries WHERE slug = ?", j["slug"]), [("Spesa", "Comprare il pane di segale")])
+
+    def test_aggiungi_ed_elimina(self):
+        j = WEB.save("voce con allegati dopo")
+        page = "entry.php?e=" + j["slug"]
+        for _ in range(2):       # la seconda e' lo stesso invio ripetuto
+            st, a = upload(page, {"action": "attach"}, [("files", "a.png", "image/png", PNG)])
+            self.assertEqual((st, a), (200, {"ok": True}))
+        (kind, _, _, _, path), = self.files(j["slug"])
+        self.assertEqual(kind, "photo")
+        aid = db("SELECT id FROM attachments WHERE path = ?", path)[0][0]
+        other = WEB.save("un'altra voce")["slug"]
+        WEB("entry.php?e=" + other, {"csrf": WEB.csrf(), "action": "detach", "id": aid})
+        self.assertEqual(len(self.files(j["slug"])), 1, "solo dalla sua voce")
+        WEB(page, {"csrf": WEB.csrf(), "action": "detach", "id": aid})
+        self.assertEqual((self.files(j["slug"]), (TMP / "att" / path).exists()), ([], False))
+
+    def test_condivisione(self):
+        m = json.loads(WEB("manifest.php")[1])["share_target"]
+        self.assertEqual((m["action"], m["method"], m["params"]["files"][0]["name"]), ("share.php", "POST", "files"))
+        n = db("SELECT COUNT(*) FROM entries")
+        st, body = WEB("share.php", {"title": "T", "text": "<b>ciao</b>", "url": ""})
+        self.assertEqual((st, db("SELECT COUNT(*) FROM entries")), (200, n), "non salva da solo")
+        self.assertIn("&lt;b&gt;ciao", body)
+
+
 class Ingest(unittest.TestCase):
     mid = 5000
 
@@ -357,6 +485,8 @@ class Pagine(unittest.TestCase):
         self.assertIn("#officina", [i["title"] for i in items("offi")])
         self.assertIn("diary.php", [i["url"] for i in items("dia")])
         self.assertTrue(items(""))
+        WEB.save("# Misure\n\nLa parete misura **2,42 m** e _forse_ basta.\n- file_di_prova\n> 3 * 4 = 12")
+        self.assertEqual(items("parete")[0]["text"], "La parete misura 2,42 m e forse basta. file_di_prova 3 * 4 = 12")
         for q in ('"', "l'(", "tag:", "%", "* AND", "NEAR("):
             self.assertIsInstance(items(q), list, q)
         self.assertEqual(json.loads(Browser()("quick.php", {"q": "lamp"})[1]), {"ok": False, "login": True, "items": []})

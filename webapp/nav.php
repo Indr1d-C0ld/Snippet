@@ -45,6 +45,8 @@ function page_head(string $doc): void {
 <link rel="stylesheet" href="assets/style.css">
 <link rel="manifest" href="manifest.php">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
+<script src="assets/store.js" defer></script>
+<script src="assets/files.js" defer></script>
 <script src="assets/pwa.js" defer></script>
 <script src="assets/app.js" defer></script>
 </head>

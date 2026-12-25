@@ -49,4 +49,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: shellcheck bin/*.sh deploy/*.sh bot/deploy/*.sh ml/deploy/*.sh
-      - run: node --check webapp/assets/pwa.js && node --check webapp/sw.js
+      - run: for f in webapp/assets/*.js webapp/sw.js; do node --check "$f" || exit 1; done

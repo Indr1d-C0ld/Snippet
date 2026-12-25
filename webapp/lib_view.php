@@ -93,7 +93,7 @@ function body_excerpt(string $body, int $max): array {
   return [rtrim(substr($s, 0, $cut)) . ' …', true];
 }
 
-/** Foto e audio di una voce, in linea. $max: foto mostrate al massimo. */
+/** Foto, audio e video di una voce, in linea. $max: foto mostrate al massimo. */
 function render_media(array $x, array $files, int $max = 60): void {
   $photos = array_values(array_filter($files, static fn($f) => $f['kind'] === 'photo'));
   $name = h(entry_title($x, 50));
@@ -107,7 +107,17 @@ function render_media(array $x, array $files, int $max = 60): void {
   <?php endif;
   foreach ($files as $f) if (in_array($f['kind'], ['voice', 'audio'], true)): ?>
     <audio controls preload="none" src="attachment.php?id=<?=(int)$f['id']?>" aria-label="Audio di «<?=$name?>»"></audio>
+  <?php elseif ($f['kind'] === 'video'): ?>
+    <video controls preload="metadata" playsinline src="attachment.php?id=<?=(int)$f['id']?>" aria-label="Video di «<?=$name?>»"></video>
   <?php endif;
+}
+
+/** Un estratto su una riga sola, senza i segni di formattazione (vedi entry_render_body). */
+function plain_line(string $s): string {
+  $s = preg_replace('/^\s*(?:[-*•]|\d{1,3}[.)]|>|#{1,4})\s+/mu', '', $s) ?? $s;
+  // anche spaiati: un estratto puo' cominciare o finire a meta' di un grassetto
+  $s = preg_replace('/\*\*|`|(?<![\p{L}\p{N}_*])[*_](?=\S)|(?<=\S)[*_](?![\p{L}\p{N}_*])/u', '', $s) ?? $s;
+  return trim(preg_replace('/\s+/u', ' ', $s) ?? $s);
 }
 
 /**
@@ -130,7 +140,7 @@ function render_entry(array $x, array $extra, array $o = []): void {
   $title = trim((string)($x['title'] ?? ''));
   $H = 'h' . (int)($o['level'] ?? 3);
   $files = $extra['files'][(int)$x['id']] ?? [];
-  $others = count(array_filter($files, static fn($f) => !in_array($f['kind'], ['photo', 'voice', 'audio'], true)));
+  $others = count(array_filter($files, static fn($f) => !in_array($f['kind'], ['photo', 'voice', 'audio', 'video'], true)));
   $time = substr(fmt_dt((string)$x['created_at']), 11, 5);
   $tag_url = $o['tag_url'] ?? static fn(string $n) => 'tags.php?tag=' . rawurlencode($n);
   ?>

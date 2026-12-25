@@ -18,11 +18,19 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 - Un messaggio al bot (o il form web) diventa una voce. Foto, documenti e
   **note vocali** vengono allegati; i vocali sono **trascritti in locale**
   (whisper.cpp) e il testo entra nella voce, cercabile e correlato come il resto.
+- Dal web, **foto, file e registrazioni** si aggiungono a una voce nuova o già
+  scritta: con i pulsanti, incollando o trascinando. Le foto oltre 2560 px
+  vengono ridotte prima dell'invio; con «File» passano intatte.
+- **Condividi** da un'altra app Android (testo, link, foto, documenti): con
+  snippet installato come app, il contenuto arriva nel modulo di scrittura e si
+  salva quando premi Salva. Funziona anche senza rete.
 - **Rispondere a una scheda** nel bot aggiunge testo a quella voce (datato), o
   una nota: un pensiero si può riprendere nel tempo.
 - Markdown leggero: `**grassetto**`, `*corsivo*`, elenchi, citazioni, link.
 - Direttive: titolo `Titolo :: testo`, `#tag`, `[[123]]` collega, `!data:`,
   `!pin`, `!nolink`, `!tag:a, b`.
+
+![Una voce con due foto e una registrazione in corso, sul telefono; la stessa voce salvata, con il vocale trascritto, sul computer](docs/img/allegati.png)
 
 **Capire** (pipeline unica in `webapp/lib_nlp.php`)
 - Termini ridotti alla radice con uno **stemmer italiano** (Snowball, PHP puro):
@@ -87,8 +95,10 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
   dispositivo mentre digiti e ritrovato dopo un ricaricamento o un accesso
   scaduto. Resta su quel dispositivo finché non lo salvi o lo scarti, anche
   dopo l'uscita: su un computer non tuo, scartalo.
-- **Senza rete** la voce va in attesa e parte da sola, con la data in cui l'hai
-  scritta. Un invio ripetuto non crea doppioni.
+- **Senza rete** la voce va in attesa con i suoi allegati e parte da sola, con
+  la data in cui l'hai scritta. Un invio ripetuto non crea doppioni.
+- **Registrazioni** messe al sicuro sul dispositivo ogni 10 secondi: se la
+  pagina si chiude a metà, si ritrova quello che era già stato detto.
 - **Cronologia** di ogni voce: versioni precedenti, differenze parola per
   parola, ripristino. Il testo tolto resta lì finché non cancelli la versione.
 - Se una voce cambia altrove mentre la modifichi, snippet te lo dice e mostra
@@ -119,6 +129,8 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 | `webapp/lib_history.php` | versioni, confronto fra testi, cestino |
 | `webapp/migrations.php` · `lib_repair.php` | migrazioni numerate (`PRAGMA user_version`) e riparazioni una tantum dei dati |
 | `webapp/assets/pwa.js` · `sw.js` · `session.php` | bozze, coda offline, rinnovo del token |
+| `webapp/lib_files.php` · `assets/files.js` · `assets/store.js` | allegati: controllo, salvataggio, trascrizione; pulsanti, registratore, archivio sul dispositivo |
+| `webapp/share.php` | destinazione di «Condividi» (di norma la gestisce `sw.js`) |
 | `webapp/api/ingest.php` · `api/bot.php` | endpoint locali (bearer token) per il bot |
 | `bot/snippet_bot.py` | bot Telegram: cattura, navigazione, modifica, trascrizione, notifiche |
 | `ml/snippet_ml.py` | servizio locale: `/embed` (e5-small ONNX) e `/transcribe` (whisper.cpp) |
@@ -153,6 +165,9 @@ sudo install -d -o www-data -g www-data /var/lib/snippet/attachments /var/lib/sn
 # 3. Servire webapp/ con PHP; con Apache copiare deploy/htaccess.sample come
 #    .htaccess (servono mod_headers e mod_rewrite). Database e migrazioni si
 #    applicano da soli alla prima richiesta.
+#    Per gli allegati PHP deve accettare file oltre i 2 MB: con mod_php ci pensa
+#    .htaccess; con PHP-FPM, un .user.ini in webapp/ con upload_max_filesize = 25M
+#    e post_max_size = 105M. La registrazione dal browser richiede HTTPS.
 ```
 
 Al primo accesso `login.php` chiede di creare l'unico account.

@@ -51,7 +51,8 @@ put() { install -m 0644 "$@"; }
 # deploy/htaccess.sample delle versioni gia' pubblicate (sha256)
 HTACCESS_OLD="774a9ea33f12662ec7aa2cfb27d68166097bdc37f8b217fdaa468c451a16a9e2
 cc4177395314dd56e282f9b6ecae0e0db25cac027edc9e3fa5d96618894ee4e1
-c29eca2ac281181f59fe53606dc93d7062d37341399ceacbb3e0484f9b0baeb6"
+c29eca2ac281181f59fe53606dc93d7062d37341399ceacbb3e0484f9b0baeb6
+6ad830e5e1c9445abc6e01c017da12f9895d2972a15193860c5d2ceede4490d3"
 
 echo "== 1. Requisiti =="
 # shellcheck disable=SC2016

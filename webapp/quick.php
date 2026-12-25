@@ -55,7 +55,7 @@ if ($q === '') {
   if ($full !== '') {
     foreach (search_run($db, $full, 'parole', 1, 8)['items'] as $x) {
       $items[] = ['group' => 'Voci', 'title' => entry_title($x), 'date' => fmt_dt((string)$x['created_at'], false),
-                  'text' => trim(preg_replace('/\s+/u', ' ', str_replace(["\x02", "\x03"], '', (string)$x['snip'])) ?? ''), 'url' => entry_url($x)];
+                  'text' => plain_line(str_replace(["\x02", "\x03"], '', (string)$x['snip'])), 'url' => entry_url($x)];
     }
   }
 }

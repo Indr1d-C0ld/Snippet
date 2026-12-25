@@ -25,6 +25,7 @@ define('SNIPPET_NO_SESSION', true);
 $app = is_dir(dirname(__DIR__) . '/webapp') ? dirname(__DIR__) . '/webapp' : dirname(__DIR__);
 require $app . '/lib.php';
 require $app . '/lib_nlp.php';
+require $app . '/lib_files.php';
 
 $opts = getopt('', ['graph', 'links', 'transcribe', 'trash', 'help']);
 if (isset($opts['help'])) {
@@ -40,39 +41,16 @@ if ($all || isset($opts['trash'])) {
   printf("[%s] cestino: %d voci scadute eliminate\n", $ts(), trash_purge_expired($db));
 }
 
-/* --- vocali in sospeso da piu' di 30 minuti (il bot non c'e' riuscito) --- */
+/* --- vocali in sospeso da piu' di 30 minuti (ne' il bot ne' la pagina ci sono riusciti) --- */
 if ($all || isset($opts['transcribe'])) {
   $done = $fail = 0;
   if (ml_enabled()) {
     $rows = [];
-    $r = $db->query("SELECT id, path FROM attachments WHERE transcript_status = 'pending'
+    $r = $db->query("SELECT id FROM attachments WHERE transcript_status = 'pending'
                      AND created_at <= datetime('now', '-30 minutes') ORDER BY id LIMIT 20");
     while ($r && ($x = $r->fetchArray(SQLITE3_ASSOC))) $rows[] = $x;
-    $base = realpath((string)cfg()['attachments_dir']);
     foreach ($rows as $x) {
-      $full = $base !== false ? realpath($base . '/' . $x['path']) : false;
-      if ($full === false || !str_starts_with($full, $base . DIRECTORY_SEPARATOR)) {
-        $db->exec("UPDATE attachments SET transcript_status = 'error' WHERE id = " . (int)$x['id']);
-        $fail++;
-        continue;
-      }
-      $ch = curl_init(rtrim((string)cfg()['ml_url'], '/') . '/transcribe');
-      $hdr = ['Content-Type: application/octet-stream'];
-      if ((string)(cfg()['ml_token'] ?? '') !== '') $hdr[] = 'Authorization: Bearer ' . cfg()['ml_token'];
-      curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => (string)file_get_contents($full),
-        CURLOPT_HTTPHEADER => $hdr, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 3600]);
-      $res = json_decode((string)curl_exec($ch), true);
-      curl_close($ch);
-      if (is_array($res) && !empty($res['ok']) && trim((string)$res['text']) !== '') {
-        attachment_transcript($db, (int)$x['id'], (string)$res['text'], 'manutenzione');
-        $done++;
-      } else {
-        // errore definitivo (audio illeggibile): non riprovare all'infinito
-        if (is_array($res) && isset($res['error'])) {
-          $db->exec("UPDATE attachments SET transcript_status = 'error' WHERE id = " . (int)$x['id']);
-        }
-        $fail++;
-      }
+      if (attachment_transcribe($db, (int)$x['id'], 'manutenzione') === 'done') $done++; else $fail++;
     }
   }
   printf("[%s] vocali: %d trascritti, %d non riusciti%s\n", $ts(), $done, $fail, ml_enabled() ? '' : ' (servizio ML non configurato)');

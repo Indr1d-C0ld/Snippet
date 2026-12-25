@@ -716,10 +716,11 @@ function entry_save(SQLite3 $db, array $in, ?callable $after = null): array {
   if ($extra) $raw = nlp_merge_tags_into_raw($raw, $extra);
 
   // La chiave comprende il testo: chi torna indietro nel browser, cambia
-  // qualcosa e salva di nuovo sta scrivendo un'altra voce.
+  // qualcosa e salva di nuovo sta scrivendo un'altra voce. Lo stesso vale per
+  // gli allegati (files_key).
   $client = null;
   if (preg_match('/^[A-Za-z0-9\-]{8,64}$/', (string)($in['client_id'] ?? ''))) {
-    $client = $in['client_id'] . ':' . substr(hash('sha256', $raw), 0, 16);
+    $client = $in['client_id'] . ':' . substr(hash('sha256', $raw . (string)($in['files_key'] ?? '')), 0, 16);
   }
   $find = static function () use ($db, $client): ?array {
     if ($client === null) return null;
@@ -835,7 +836,10 @@ function attachment_transcript(SQLite3 $db, int $att_id, string $text, string $e
     return ['id' => $eid, 'slug' => (string)$db->querySingle('SELECT slug FROM entries WHERE id=' . $eid)];
   }
   $raw = (string)$db->querySingle('SELECT raw FROM entries WHERE id = ' . $eid);
-  $new = (trim($raw) === ENTRY_PLACEHOLDER || trim($raw) === '') ? $text : rtrim($raw) . "\n\n🎙 " . $text;
+  // il segnaposto puo' avere accanto un titolo e dei tag
+  $at = strpos($raw, ENTRY_PLACEHOLDER);
+  $new = trim($raw) === '' ? $text : ($at !== false
+    ? substr_replace($raw, $text, $at, strlen(ENTRY_PLACEHOLDER)) : rtrim($raw) . "\n\n🎙 " . $text);
   return entry_update($db, $eid, $new, $editor, ['reason' => 'trascrizione', 'after' => $store]);
 }
 
@@ -1623,6 +1627,7 @@ function tag_delete(SQLite3 $db, int $tid, string $editor): int {
  * ricostruiti e riescapati (solo http/https).
  */
 function entry_render_body(string $body): string {
+  if (trim($body) === ENTRY_PLACEHOLDER) return '';   // parlano gli allegati
   $lines = preg_split('/\R/u', $body) ?: [];
   $out = [];
   $para = [];

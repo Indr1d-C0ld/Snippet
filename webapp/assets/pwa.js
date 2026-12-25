@@ -4,9 +4,11 @@
       ricaricamento, un accesso scaduto o un browser chiuso.
    2. Invio: i moduli partono con fetch; se il token CSRF e' scaduto se ne
       prende uno nuovo e si riprova, se manca l'accesso la bozza resta qui.
-   3. Coda offline (IndexedDB): senza rete la voce va in coda e parte da sola,
+   3. Coda offline (IndexedDB): senza rete la voce va in coda, con i suoi
+      allegati, e parte da sola,
       con la data in cui e' stata scritta. client_id fa si' che un invio
-      ripetuto non crei doppioni. */
+      ripetuto non crei doppioni.
+   4. Allegati (files.js) e contenuti condivisi da altre app (sw.js). */
 (() => {
   'use strict';
 
@@ -75,16 +77,40 @@
    * POST di un modulo. Risolve sempre con un oggetto {ok, ...}; lancia solo
    * se il server non ha risposto (rete assente, troppo lenta, caduta a meta').
    */
-  async function post(url, fields, retried) {
+  async function post(url, fields, files = [], retried = false) {
     if (!token) token = document.querySelector('input[name="csrf"]')?.value || '';
+    if (files.length) return postFiles(url, fields, files, retried);
     const r = await fetch(url, {
       method: 'POST', credentials: 'same-origin', signal: limit(60000),
       body: new URLSearchParams({ ...fields, csrf: token, ajax: '1' }),
     });
     let j;
     try { j = await r.json(); } catch (e) { j = { ok: false, error: 'il server ha risposto con un errore (' + r.status + ')' }; }
-    if (r.status === 403 && j.csrf && !retried) { setCsrf(j.csrf); return post(url, fields, true); }
+    if (r.status === 403 && j.csrf && !retried) { setCsrf(j.csrf); return post(url, fields, [], true); }
     return j;
+  }
+  /** Come post(), con allegati: XMLHttpRequest, l'unico che dice a che punto e' l'invio. */
+  function postFiles(url, fields, files, retried) {
+    const fd = new FormData();
+    for (const [k, v] of Object.entries({ ...fields, csrf: token, ajax: '1' })) fd.set(k, v);
+    let bytes = 0;
+    for (const f of files) { fd.append(f.voice ? 'voice[]' : 'files[]', f.blob, f.name); bytes += f.blob.size; }
+    const state = $('attachState') || $('draftState');
+    return new Promise((res, rej) => {
+      const x = new XMLHttpRequest();
+      x.open('POST', url);
+      x.timeout = 60000 + bytes / 20;        // almeno 20 KB al secondo
+      x.upload.onprogress = (e) => { if (state && e.lengthComputable) state.textContent = 'Invio degli allegati: ' + Math.floor(100 * e.loaded / e.total) + '%'; };
+      x.onerror = x.ontimeout = x.onabort = () => { if (state) state.textContent = ''; rej(new Error('rete')); };
+      x.onload = () => {
+        if (state) state.textContent = '';
+        let j;
+        try { j = JSON.parse(x.responseText); } catch (e) { j = { ok: false, error: x.status === 413 ? 'allegati troppo grandi per il server' : 'il server ha risposto con un errore (' + x.status + ')' }; }
+        if (x.status === 403 && j.csrf && !retried) { setCsrf(j.csrf); post(url, fields, files, true).then(res, rej); return; }
+        res(j);
+      };
+      x.send(fd);
+    });
   }
 
   /* --------------------------------------------------------------- bozze */
@@ -191,19 +217,7 @@
 
   /* -------------------------------------------------------- coda offline */
 
-  function store(mode, fn) {
-    return new Promise((res, rej) => {
-      const r = indexedDB.open('snippet-drafts', 1);
-      r.onupgradeneeded = () => r.result.createObjectStore('queue', { keyPath: 'id', autoIncrement: true });
-      r.onerror = () => rej(r.error);
-      r.onsuccess = () => {
-        const tx = r.result.transaction('queue', mode);
-        const q = fn(tx.objectStore('queue'));
-        tx.oncomplete = () => { r.result.close(); res(q.result); };
-        tx.onerror = tx.onabort = () => { r.result.close(); rej(tx.error); };
-      };
-    });
-  }
+  const store = (mode, fn) => self.snippetStore('queue', mode, fn);
   const queue = {
     all: () => store('readonly', (s) => s.getAll()),
     put: (rec) => store('readwrite', (s) => s.put(rec)),
@@ -211,6 +225,8 @@
   };
 
   let compose = null;       // bozza del modulo di scrittura, se la pagina lo ha
+  let tray = null;          // e i suoi allegati
+  const howMany = (n) => (n === 1 ? '1 allegato' : n + ' allegati');
   let needLogin = false;
 
   async function showQueue() {
@@ -228,9 +244,10 @@
       const use = el('button', { type: 'button', className: 'btn', textContent: 'Riprendi nel modulo' });
       const drop = el('button', { type: 'button', className: 'btn', textContent: 'Elimina' });
       use.onclick = async () => {
-        if (compose.dirty()) { toast('Prima salva o svuota il testo che stai scrivendo.'); return; }
-        await queue.del(it.id);
+        if (compose.dirty() || tray?.count()) { toast('Prima salva o svuota la voce che stai scrivendo.'); return; }
         compose.fill(it);
+        if (it.files?.length) await tray?.put(it.files);
+        await queue.del(it.id);
         showQueue();
       };
       drop.onclick = async () => {
@@ -240,7 +257,8 @@
       };
       box.append(el('div', { className: 'draft-item' },
         el('div', { className: 'meta', textContent: when(it.ts || Date.now()) + (it.error ? ' · non inviata: ' + it.error : '') }),
-        el('div', { className: 'small', textContent: (it.title ? it.title + ' — ' : '') + (it.body || '').slice(0, 160) }),
+        el('div', { className: 'small', textContent: (it.title ? it.title + ' — ' : '') + (it.body || '').slice(0, 160)
+          + (it.files?.length ? ' [' + howMany(it.files.length) + ']' : '') }),
         el('div', { className: 'btns' }, compose ? use : '', drop)));
     }
     const go = el('button', { type: 'button', className: 'btn', textContent: 'Invia ora' });
@@ -259,7 +277,7 @@
         const j = await post('compose.php', {
           body: it.body || '', title: it.title || '', tags: it.tags || '',
           client_id: it.client_id, written_at: String(it.ts || ''),
-        });
+        }, it.files);
         if (j.ok) { await queue.del(it.id); done++; }
         else if (j.login) { needLogin = true; break; }
         else { it.error = j.error || 'errore imprevisto'; await queue.put(it); }
@@ -288,29 +306,82 @@
 
   function bindCompose(form) {
     compose = bindDraft(form, 'body', ['title', 'tags']);
+    tray = self.snippetTray(form, form.dataset.draft, toast);
+    takeShared(form);
     const btn = form.querySelector('button[type="submit"]');
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
+      if (btn.disabled) return;
+      btn.disabled = true;
+      const files = tray ? await tray.finish() : [];
       const v = compose.values();
-      if (!v.body.trim()) { toast('Scrivi qualcosa prima di salvare.'); return; }
+      if (!v.body.trim() && !files.length) { toast('Scrivi qualcosa prima di salvare.'); btn.disabled = false; return; }
       const id = form.elements.client_id;
       const client_id = (id && id.value) || uid();
       compose.save();
-      btn.disabled = true;
       try {
-        const j = await post('compose.php', { ...v, client_id });
-        if (j.ok) { compose.clear(); location.href = j.url; return; }
+        const j = await post('compose.php', { ...v, client_id }, files);
+        if (j.ok) { compose.clear(); await tray?.clear(); location.href = j.url; return; }
         if (j.login) loginNotice(); else toast('Non salvata: ' + (j.error || 'errore imprevisto'));
       } catch (e) {
         try {
-          await queue.put({ ...v, client_id, ts: Date.now() });
+          await queue.put({ ...v, files, client_id, ts: Date.now() });
           compose.reset();
+          await tray?.clear();
           if (id) id.value = uid();
           toast('Senza connessione: la voce è in attesa e partirà da sola.');
           showQueue();
         } catch (e2) {
           toast('Senza connessione. Il testo resta qui: riprova fra poco.');
         }
+      }
+      btn.disabled = false;
+    });
+  }
+
+  /**
+   * Contenuti arrivati da un'altra app con "Condividi" (li ha messi da parte
+   * sw.js): si aggiungono a quello che c'e' gia' nel modulo, e si salvano solo
+   * quando lo decide chi scrive.
+   */
+  async function takeShared(form) {
+    await tray?.ready;
+    let got = [];
+    try { got = await self.snippetStore('shared', 'readwrite', (s) => { const q = s.getAll(); s.clear(); return q; }); } catch (e) { return; }
+    if (!got.length) return;
+    const body = form.elements.body;
+    const title = form.elements.title;
+    for (const g of got) {
+      const text = [g.text, g.url].map((x) => (x || '').trim()).filter((x, i, a) => x && !(i === 1 && a[0].includes(x)));
+      const t = (g.title || '').trim().slice(0, 200);
+      if (t && !text.some((x) => x.includes(t))) {
+        if (title && !title.value && !body.value.trim()) title.value = t; else text.unshift(t);
+      }
+      if (text.length) body.value = [body.value.trimEnd(), text.join('\n')].filter(Boolean).join('\n\n');
+    }
+    compose.save();
+    await tray?.add(got.flatMap((g) => g.files || []), true);
+    toast('Aggiunto quello che hai condiviso. Controlla e premi Salva.');
+    body.focus();
+  }
+
+  function bindAttach(form) {
+    const box = self.snippetTray(form, form.dataset.key, toast);
+    const btn = form.querySelector('button[type="submit"]');
+    const see = () => { btn.hidden = !box.count(); };
+    form.addEventListener('allegati', see);
+    see();
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (btn.disabled) return;
+      btn.disabled = true;
+      const files = await box.finish();
+      try {
+        const j = files.length ? await post(location.href, { action: 'attach' }, files) : { ok: false, error: 'nessun allegato scelto' };
+        if (j.ok) { await box.clear(); location.reload(); return; }
+        if (j.login) loginNotice(form.querySelector('[role="status"]')); else toast('Non aggiunti: ' + (j.error || 'errore imprevisto'));
+      } catch (e) {
+        toast('Senza connessione: gli allegati restano qui. Premi di nuovo Aggiungi quando torna la rete.');
       }
       btn.disabled = false;
     });
@@ -372,6 +443,7 @@
     if ($('noteForm')) bindNote($('noteForm'));
     if ($('composeForm')) bindCompose($('composeForm'));
     if ($('editForm')) bindEdit($('editForm'));
+    if ($('attachForm')) bindAttach($('attachForm'));
     showQueue();
     if (navigator.onLine && !/login\.php$/.test(location.pathname)) sync(false);
   });

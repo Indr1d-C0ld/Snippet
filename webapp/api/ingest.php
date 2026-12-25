@@ -18,12 +18,12 @@ declare(strict_types=1);
 
 require __DIR__ . '/_guard.php';
 require __DIR__ . '/../lib_nlp.php';
+require __DIR__ . '/../lib_files.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
   api_json(['ok' => false, 'error' => 'POST richiesto'], 405);
 }
 
-$C = cfg();
 $ctype = (string)($_SERVER['CONTENT_TYPE'] ?? '');
 if (stripos($ctype, 'multipart/form-data') !== false) {
   $payload = json_decode((string)($_POST['payload'] ?? ''), true);
@@ -105,60 +105,23 @@ if ($text === '') $text = ENTRY_PLACEHOLDER;
 
 $created = $date_ux > 0 ? gmdate('Y-m-d H:i:s', $date_ux) : now_utc();
 
-/* ---- salva allegati caricati ---- */
-function ingest_store_attachments(SQLite3 $db, int $eid, array $meta, int $max_bytes): array {
-  $C = cfg();
-  $base = rtrim((string)$C['attachments_dir'], '/');
-  $dir  = $base . '/' . $eid;
-  $out  = [];
-
+/* ---- allegati: qui tipo e nome li dichiara il bot, client fidato ---- */
+function ingest_files(array $meta): array {
+  $max = max(1, (int)(cfg()['attach_max_bytes'] ?? 20 * 1024 * 1024));
   $keys = array_keys($_FILES);
   natsort($keys);
-  $i = 0;
-  foreach ($keys as $k) {
+  $out = [];
+  foreach (array_values($keys) as $i => $k) {
     $f = $_FILES[$k];
-    if (!is_array($f) || ($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) { $i++; continue; }
-    if (($f['size'] ?? 0) <= 0 || ($f['size'] ?? 0) > $max_bytes) { $i++; continue; }
-
+    if (!is_array($f) || ($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) continue;
+    if (($f['size'] ?? 0) <= 0 || $f['size'] > $max) continue;
     $m = $meta[$i] ?? [];
     $kind = (string)($m['kind'] ?? 'document');
     if (!in_array($kind, ['photo', 'voice', 'audio', 'document', 'video'], true)) $kind = 'document';
-    $orig = (string)($m['orig_name'] ?? $f['name'] ?? ('file' . $i));
-    $mime = (string)($m['mime'] ?? $f['type'] ?? 'application/octet-stream');
-
-    $ext = strtolower((string)pathinfo($orig, PATHINFO_EXTENSION));
-    $ext = preg_replace('/[^a-z0-9]/', '', $ext) ?: 'bin';
-    $ext = substr($ext, 0, 8);
-
-    if (!is_dir($dir)) @mkdir($dir, 0775, true);
-    $fname = bin2hex(random_bytes(8)) . '.' . $ext;
-    $dest  = $dir . '/' . $fname;
-    if (!move_uploaded_file($f['tmp_name'], $dest)) {
-      // disco pieno o permessi: meglio nessuna voce (il bot riprova) che una senza allegato
-      throw new RuntimeException('allegato non salvato su disco');
-    }
-    $GLOBALS['ingest_moved'][] = $dest;
-
-    $st = $db->prepare(
-      'INSERT INTO attachments(entry_id, kind, path, mime, bytes, orig_name, tg_file_id)
-       VALUES(:e, :k, :p, :mi, :b, :o, :t)'
-    );
-    $st->bindValue(':e', $eid, SQLITE3_INTEGER);
-    $st->bindValue(':k', $kind, SQLITE3_TEXT);
-    $st->bindValue(':p', $eid . '/' . $fname, SQLITE3_TEXT);
-    $st->bindValue(':mi', $mime, SQLITE3_TEXT);
-    $st->bindValue(':b', (int)$f['size'], SQLITE3_INTEGER);
-    $st->bindValue(':o', $orig, SQLITE3_TEXT);
-    $st->bindValue(':t', (string)($m['tg_file_id'] ?? ''), SQLITE3_TEXT);
-    $st->execute();
-
-    $att_id = (int)$db->lastInsertRowID();
-    // vocali e audio: trascrizione in attesa (la fa il bot, o la manutenzione)
-    if (in_array($kind, ['voice', 'audio'], true) && ml_enabled()) {
-      $db->exec("UPDATE attachments SET transcript_status = 'pending' WHERE id = " . $att_id);
-    }
-    $out[] = ['id' => $att_id, 'kind' => $kind, 'orig_name' => $orig, 'bytes' => (int)$f['size']];
-    $i++;
+    $out[] = ['tmp' => $f['tmp_name'], 'size' => (int)$f['size'], 'kind' => $kind,
+      'name' => (string)($m['orig_name'] ?? $f['name'] ?? ('file' . $i)),
+      'mime' => (string)($m['mime'] ?? $f['type'] ?? 'application/octet-stream'),
+      'tg_file_id' => (string)($m['tg_file_id'] ?? '')];
   }
   return $out;
 }
@@ -173,10 +136,9 @@ try {
     'tg_chat_id'    => $chat_id,
     'tg_message_id' => $msg_id,
     'tg_from_id'    => $from_id,
-  ], static function (int $eid) use ($db, $C, $atts_meta, $has_files, &$atts): void {
+  ], static function (int $eid) use ($db, $atts_meta, &$atts): void {
     // nella stessa transazione della voce: o entrambi o nessuno dei due
-    if (!$has_files) return;
-    $atts = ingest_store_attachments($db, $eid, $atts_meta, (int)($C['attach_max_bytes'] ?? 20 * 1024 * 1024));
+    $atts = files_store($db, $eid, ingest_files($atts_meta));
   });
 
   ingest_status($db, $log_id, 'ok', $res['id']);
@@ -192,7 +154,7 @@ try {
     'suggest'    => $res['suggest'] ?? [],
   ]);
 } catch (Throwable $e) {
-  foreach ($GLOBALS['ingest_moved'] ?? [] as $f) { @unlink($f); @rmdir(dirname($f)); }
+  files_undo();
   ingest_status($db, $log_id, 'error: ' . $e->getMessage());
   api_json(['ok' => false, 'error' => $e->getMessage()], 500);
 }

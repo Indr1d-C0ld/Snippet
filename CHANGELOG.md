@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-25 — Scrivere con tutto: allegati, voce, condivisione
+
+Prima parte della terza tappa. Nessuna modifica allo schema del database.
+
+### Nuovo
+- **Foto, file e registrazioni dal web** (`lib_files.php`, `assets/files.js`), in
+  Oggi, in Scrivi e nella scheda di una voce già scritta; anche incollando o
+  trascinando. Una voce può essere fatta di soli allegati.
+- **Vocali caricati dal web trascritti in locale** appena la voce si apre; se il
+  servizio non risponde ci riprova la manutenzione notturna.
+- **Condivisione da altre app** (`share_target` nel manifest, `sw.js`,
+  `share.php`): testo, link e file arrivano nel modulo e si salvano a mano.
+- Allegati e registrazioni in corso restano sul dispositivo finché la voce non è
+  salvata; senza rete partono insieme alla voce (`assets/store.js`).
+- Un allegato si può eliminare dalla scheda della voce; i video si vedono in pagina.
+
+### Cambiato
+- `deploy/htaccess.sample`: file fino a 25 MB e invii fino a 105 MB con
+  mod_php (di fabbrica PHP si ferma a 2 e 8), ascolto delle registrazioni
+  prima dell'invio, `lib_files.php` negato. Il limite vale anche per il bot.
+- Il tipo dei file caricati dal web si legge dal contenuto, non da ciò che
+  dichiara il browser.
+- Un titolo dato a un vocale senza testo resta quando arriva la trascrizione.
+
+### Corretto
+- Allegati oltre 2 MB rifiutati, anche dal bot, sui server con i limiti di
+  fabbrica di PHP.
+- Ricerca rapida: `**` e gli altri segni di formattazione visibili negli estratti.
+
 ## 2026-12-24 (notte) — Quaderno
 
 Seconda tappa della revisione: rileggere il diario è semplice quanto scriverlo.

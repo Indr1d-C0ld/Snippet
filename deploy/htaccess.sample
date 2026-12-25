@@ -6,7 +6,7 @@
 <FilesMatch "\.(sql|db|db-wal|db-shm|sqlite|sqlite3)$">
   Require all denied
 </FilesMatch>
-<FilesMatch "^(config|migrations|lib_history|lib_icons|lib_repair|lib_view)\.php$">
+<FilesMatch "^(config|migrations|lib_files|lib_history|lib_icons|lib_repair|lib_view)\.php$">
   Require all denied
 </FilesMatch>
 # copie di sicurezza e file temporanei degli editor: mai serviti
@@ -33,7 +33,14 @@
   Header always set Referrer-Policy "same-origin"
   # CSP: tutto da 'self'. 'unsafe-inline' resta per gli handler onclick/onsubmit
   # e gli attributi style= inline usati nei template; niente risorse esterne.
-  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+</IfModule>
+
+# --- Allegati: PHP di fabbrica accetta 2 MB per file e 8 MB per invio ----------
+# (solo con mod_php; con PHP-FPM gli stessi valori vanno in un .user.ini)
+<IfModule mod_php.c>
+  php_value upload_max_filesize 25M
+  php_value post_max_size 105M
 </IfModule>
 
 # --- Passa l'header Authorization a PHP (serve ad api/ per il bearer token) ----
