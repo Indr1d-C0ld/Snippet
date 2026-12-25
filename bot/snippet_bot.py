@@ -2116,7 +2116,9 @@ def poll(offset, fails):
 
 def main():
     global OUTBOX
-    me = tg("getMe")
+    me, why = tg_call("getMe")
+    if why:
+        log.error("Telegram rifiuta BOT_TOKEN (%s): controllalo nel .env, poi riavvia il servizio", why)
     tg("setMyCommands", commands=[{"command": c, "description": d} for c, d in BOT_COMMANDS])
     if not ALLOWED_IDS:
         log.warning("ALLOWED_IDS vuoto: il bot ignora tutti fuorche' quanto ammesso lato server")

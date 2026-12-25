@@ -15,4 +15,5 @@ page_start('Profilo', 'profile');
   </div>
 
   <div class="card"><?php theme_picker('profilo'); ?></div>
+  <p class="meta">snippet <?=h(SNIPPET_VERSION)?></p>
 <?php page_end(); ?>

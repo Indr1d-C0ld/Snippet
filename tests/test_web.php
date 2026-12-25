@@ -75,3 +75,8 @@ group('web: aggiunte e trascrizioni', function () {
   check(str_contains($raw, '_(aggiunto il ') && str_ends_with($raw, 'E poi sono tornato a casa.'), 'aggiunta datata in coda');
   check((int)$db->querySingle("SELECT COUNT(*) FROM entries_fts WHERE entries_fts MATCH 'dentista'") === 1, 'il parlato trascritto e\' cercabile');
 });
+
+group('web: numero di versione', function () {
+  preg_match('/^## (\d+\.\d+\.\d+) /m', (string)file_get_contents(__DIR__ . '/../CHANGELOG.md'), $m);
+  eq(SNIPPET_VERSION, $m[1] ?? '', 'la stessa nell\'app e nel registro delle modifiche');
+});

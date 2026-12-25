@@ -18,6 +18,8 @@
 #     cartelle esistenti tengono i loro permessi;
 #   - config.php non si tocca; .htaccess si aggiorna solo se e' ancora quello di
 #     una versione precedente, senza modifiche;
+#   - Apache si configura solo alla prima installazione: /etc/apache2/
+#     conf-available/snippet.conf, che gli fa leggere il .htaccess dell'app;
 #   - unita' e timer gia' presenti restano come sono: un timer spento resta
 #     spento;
 #   - nessun file viene cancellato.
@@ -57,12 +59,19 @@ ef656bde39efe3414701106afff7d5d96b825f219e6a81446ba0a309310cdf00
 a0c2ee613c9573fc980a92c343fb2ee5581c2f9d65aeb2c6120dc3569a896e5a
 fc612577c438fcf1b551081bcfa60d27891d0be502079c1b7054fee60223fe61"
 
+FIRST=1; [ ! -f "$APP/lib.php" ] || FIRST=
+
 echo "== 1. Requisiti =="
+command -v php >/dev/null || { echo "manca PHP. Su Debian: sudo apt install apache2 libapache2-mod-php php-sqlite3 php-mbstring php-xml php-curl php-zip"; exit 1; }
 # shellcheck disable=SC2016
 php -r '
   $miss = array_filter(["sqlite3", "mbstring", "dom", "curl", "openssl"], fn($e) => !extension_loaded($e));
   if (PHP_VERSION_ID < 80100) $miss[] = "PHP 8.1 o successivo";
-  if ($miss) { fwrite(STDERR, "manca: " . implode(", ", $miss) . "\n"); exit(1); }
+  if ($miss) {
+    fwrite(STDERR, "manca: " . implode(", ", $miss) . "\n");
+    fwrite(STDERR, "su Debian: sudo apt install apache2 libapache2-mod-php php-sqlite3 php-mbstring php-xml php-curl php-zip\n");
+    exit(1);
+  }
   $db = new SQLite3(":memory:");
   if (!@$db->exec("CREATE VIRTUAL TABLE t USING fts5(x)")) { fwrite(STDERR, "SQLite senza FTS5\n"); exit(1); }
   echo "   PHP ", PHP_VERSION, ", SQLite ", SQLite3::version()["versionString"], "\n";'
@@ -143,4 +152,32 @@ systemctl daemon-reload
 for u in snippet-maintenance snippet-backup; do
   echo "   $u.timer: $(systemctl is-enabled "$u.timer" 2>/dev/null || true)"
 done
+echo "== 7. Apache =="
+if ! command -v a2enmod >/dev/null || ! systemctl is-active --quiet apache2; then
+  echo "   Apache non e' in funzione qui: configura il webserver come nel README"
+else
+  CONF=/etc/apache2/conf-available/snippet.conf
+  if [ -n "$FIRST" ] && [ ! -e "$CONF" ]; then
+    # Debian non legge i .htaccess in /var/www: senza questo le protezioni
+    # dell'app e i limiti per gli allegati sarebbero ignorati, in silenzio
+    printf '# snippet: scritto da deploy/install.sh\n<Directory "%s">\n    AllowOverride All\n    Require all granted\n</Directory>\n' "$APP" > "$CONF"
+    a2enmod -q headers rewrite >/dev/null
+    a2enconf -q snippet >/dev/null
+    apache2ctl configtest 2>/dev/null || { echo "   la configurazione di Apache ha un errore: apache2ctl configtest"; exit 1; }
+    # riavvio e non ricarica: Apache puo' essere partito prima dei moduli di PHP
+    systemctl restart apache2
+    echo "   .htaccess attivo ($CONF), moduli headers e rewrite accesi"
+  fi
+  # prova sul campo: un file interno non deve essere raggiungibile
+  case "$APP" in /var/www/html/*)
+    sleep 1
+    # shellcheck disable=SC2016
+    if [ "$(php -r '
+        $h = @get_headers($argv[1], false, stream_context_create(["http" => ["follow_location" => 0, "timeout" => 5]]));
+        echo $h ? substr($h[0], 9, 3) : "";' "http://127.0.0.1/${APP#/var/www/html/}/schema.sql")" = 200 ]; then
+      echo "   ATTENZIONE: Apache ignora $APP/.htaccess e i file interni sono pubblici."
+      echo "   Servono AllowOverride All per quella cartella e i moduli headers e rewrite (vedi README)."
+    fi ;;
+  esac
+fi
 echo "FATTO. Apri la pagina di accesso per creare l'account, se e' la prima volta."

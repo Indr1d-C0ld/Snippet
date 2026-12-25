@@ -1,5 +1,32 @@
 # Changelog
 
+Dalla 1.0.0 le versioni sono numerate: il primo numero cambia se per aggiornare
+serve un intervento a mano, il secondo per le novità, il terzo per le correzioni.
+
+## 1.0.0 (2026-12-25) — Prima versione ufficiale
+
+Terza parte della quinta tappa. Lo schema del database non cambia. Il bot
+funziona come prima: reinstallarlo è facoltativo.
+
+### Nuovo
+- `README.en.md`: il README in inglese.
+- Il numero di versione, in fondo alla pagina Profilo.
+- Un controllo automatico che installa snippet da zero con i comandi del README.
+
+### Corretto
+Seguendo il README su un Debian appena installato:
+- Apache su Debian ignora `.htaccess`: `schema.sql` e gli script in `bin/`
+  erano leggibili da chiunque e gli allegati si fermavano a 2 MB. Alla prima
+  installazione ora `deploy/install.sh` lo attiva, con i moduli che servono. A
+  ogni aggiornamento controlla che i file interni siano protetti e, se non lo
+  sono, avvisa senza toccare Apache.
+- Mancava l'elenco dei pacchetti da installare: è nel README e nel messaggio
+  dello script.
+- L'installazione a mano dimenticava `bin/`, `schema.sql` e i permessi.
+- Con un `BOT_TOKEN` sbagliato il bot risultava in funzione: ora lo script e il
+  log lo dicono.
+- `bot/.env.example` dava per presente il servizio ML.
+
 ## 2026-12-25 (notte, 2) — Copia cifrata su un altro computer
 
 Seconda parte della quinta tappa. Webapp, bot e schema del database non cambiano:

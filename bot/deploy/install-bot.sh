@@ -56,9 +56,13 @@ fi
 install -m 0644 "$SRC/deploy/snippet-bot.service.sample" "$UNIT"
 systemctl daemon-reload
 systemctl enable snippet-bot.service >/dev/null
+SINCE="$(date +%s)"
 systemctl restart snippet-bot.service
 sleep 3
-if systemctl is-active --quiet snippet-bot.service; then
+if journalctl -u snippet-bot --since "@$SINCE" --no-pager 2>/dev/null | grep -q "rifiuta BOT_TOKEN"; then
+  echo "Il servizio e' partito, ma Telegram rifiuta BOT_TOKEN: correggilo in $OPT/.env, poi"
+  echo "  sudo systemctl restart snippet-bot"; exit 1
+elif systemctl is-active --quiet snippet-bot.service; then
   echo "FATTO. Il bot e' in funzione. Log: journalctl -u snippet-bot -f"
 else
   echo "Il servizio non e' partito:"; journalctl -u snippet-bot -n 20 --no-pager; exit 1

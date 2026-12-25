@@ -354,6 +354,9 @@ function users_ensure(SQLite3 $dbw): void {
 
 /* ----------------  Throttling dei tentativi di login  ---------------- */
 
+/** La stessa dell'ultima versione numerata in CHANGELOG.md. */
+const SNIPPET_VERSION = '1.0.0';
+
 const LOGIN_WINDOW   = 900;   // finestra di conteggio (s)
 const LOGIN_MAX_FAIL = 8;     // tentativi falliti tollerati nella finestra
 const LOGIN_LOCK     = 900;   // durata del blocco (s)

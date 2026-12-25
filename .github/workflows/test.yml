@@ -35,6 +35,25 @@ jobs:
           DESTDIR="$RUNNER_TEMP/snippet" bash deploy/install.sh
           DESTDIR="$RUNNER_TEMP/snippet" bash deploy/install.sh
 
+  da-zero:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installazione con i comandi del README
+        run: |
+          sudo apt-get update -qq
+          cmd="$(grep -m1 '^sudo apt install git' README.md)"
+          eval "${cmd/apt install/apt-get install -y -qq}"
+          sudo systemctl start apache2
+          sudo bash deploy/install.sh
+      - name: Pagina di accesso raggiungibile, file interni no
+        run: |
+          code() { curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1/snippet/$1"; }
+          test "$(code login.php)" = 200
+          for f in schema.sql config.php lib_access.php bin/snippet_backup.sh; do
+            test "$(code "$f")" = 403 || { echo "$f e' pubblico"; exit 1; }
+          done
+
   bot:
     runs-on: ubuntu-latest
     steps:

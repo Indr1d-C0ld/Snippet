@@ -1,5 +1,7 @@
 # snippet
 
+**Italiano** · [English](README.en.md)
+
 Diario e raccolta di pensieri brevi, **self-hosted e privato**, che si organizza
 da solo. Scrivi dal telefono, su Telegram o dal web, anche a voce: snippet
 riconosce di cosa parli, chi nomini e con quali altre voci il pensiero è
@@ -190,34 +192,63 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 
 ## Installazione
 
-Con Apache su Debian o derivate, uno script fa tutto (e serve anche per
-aggiornare: prima copia dati e codice; mantiene proprietario e permessi dei file,
-`config.php`, le unità systemd già presenti e i timer spenti; aggiorna
-`.htaccess` solo se non è stato modificato):
+Su **Debian 12 o 13** (o derivate) con Apache. Servono PHP 8.1 o successivo e
+SQLite con FTS5, che i pacchetti di Debian hanno già.
 
 ```bash
+sudo apt install git apache2 libapache2-mod-php php-sqlite3 php-mbstring php-xml php-curl php-zip
 git clone https://github.com/Indr1d-C0ld/Snippet.git snippet && cd snippet
 sudo bash deploy/install.sh            # APP_DIR=, DATA_DIR=, WEB_USER= per cambiare i percorsi
 ```
 
-Oppure a mano:
+Poi aprire `http://indirizzo-del-server/snippet/`: la prima volta la pagina chiede
+di creare l'unico account. **Farlo subito**: finché l'account non c'è, può crearlo
+chiunque raggiunga la pagina.
+
+**HTTPS.** Senza, funzionano la scrittura e la lettura, ma il browser non permette
+passkey, registrazione vocale, posizione e uso senza rete. Con un nome di dominio
+che punta al server:
 
 ```bash
-# 1. Configurazione (una cartella sopra la document root, oppure dentro webapp/)
-cp config.sample.php config.php && $EDITOR config.php
-
-# 2. Cartelle dati fuori dalla document root
-sudo install -d -o www-data -g www-data /var/lib/snippet/attachments /var/lib/snippet/logs
-
-# 3. Servire webapp/ con PHP; con Apache copiare deploy/htaccess.sample come
-#    .htaccess (servono mod_headers e mod_rewrite). Database e migrazioni si
-#    applicano da soli alla prima richiesta.
-#    Per gli allegati PHP deve accettare file oltre i 2 MB: con mod_php ci pensa
-#    .htaccess; con PHP-FPM, un .user.ini in webapp/ con upload_max_filesize = 25M
-#    e post_max_size = 105M. La registrazione dal browser richiede HTTPS.
+sudo apt install certbot python3-certbot-apache
+sudo certbot --apache -d diario.example.org
 ```
 
-Al primo accesso `login.php` chiede di creare l'unico account.
+**Per aggiornare**, dalla stessa cartella: `git pull`, poi di nuovo
+`sudo bash deploy/install.sh`. Prima di tutto copia dati e codice; mantiene
+proprietario e permessi dei file, `config.php`, le unità systemd già presenti e i
+timer spenti; aggiorna `.htaccess` solo se non è stato modificato. La
+configurazione di Apache la scrive solo la prima volta
+(`/etc/apache2/conf-available/snippet.conf`).
+
+<details>
+<summary>Installazione a mano, o con un altro webserver</summary>
+
+```bash
+# 1. L'app: il contenuto di webapp/, più bin/ e schema.sql
+sudo cp -r webapp /var/www/html/snippet
+sudo cp -r bin schema.sql /var/www/html/snippet/
+
+# 2. Configurazione: impostare almeno ingest_token
+sudo cp config.sample.php /var/www/html/snippet/config.php
+sudo chown root:www-data /var/www/html/snippet/config.php && sudo chmod 640 /var/www/html/snippet/config.php
+sudo nano /var/www/html/snippet/config.php
+
+# 3. Cartelle dei dati, fuori dalla document root
+sudo install -d -o www-data -g www-data -m 750 /var/lib/snippet /var/lib/snippet/attachments /var/lib/snippet/logs
+
+# 4. Apache: protezioni e limiti stanno in .htaccess, che Debian di norma ignora
+sudo cp deploy/htaccess.sample /var/www/html/snippet/.htaccess
+printf '<Directory /var/www/html/snippet>\n    AllowOverride All\n</Directory>\n' | sudo tee /etc/apache2/conf-available/snippet.conf
+sudo a2enmod headers rewrite && sudo a2enconf snippet && sudo systemctl restart apache2
+```
+
+Il database si crea da solo alla prima visita. Con PHP-FPM serve anche un file
+`.user.ini` nella cartella dell'app, con `upload_max_filesize = 25M` e
+`post_max_size = 105M`. Con un altro webserver vanno tradotte le regole di
+`deploy/htaccess.sample`. Controllo: `…/snippet/schema.sql` deve rispondere 403.
+
+</details>
 
 ### Servizio ML (facoltativo)
 
@@ -236,10 +267,18 @@ gira comunque in background e a bassa priorità.
 
 ### Bot Telegram
 
+1. Creare il bot con [@BotFather](https://t.me/BotFather), che dà il `BOT_TOKEN`.
+   Il proprio ID numerico lo dice, per esempio, [@userinfobot](https://t.me/userinfobot).
+2. Compilare `bot/.env`: `BOT_TOKEN`, `ALLOWED_IDS` (il proprio ID), `INGEST_TOKEN`
+   (lo stesso `ingest_token` di `/var/www/html/snippet/config.php`),
+   `PUBLIC_BASE_URL`; facoltativi `SNIPPET_PIN`, `ML_URL` e `ML_TOKEN`.
+3. Installare e associare il proprio ID all'account del web:
+
 ```bash
-cp bot/.env.example bot/.env && $EDITOR bot/.env   # BOT_TOKEN, ALLOWED_IDS, SNIPPET_PIN, ML_URL/ML_TOKEN
+sudo apt install python3-venv
+cp bot/.env.example bot/.env && nano bot/.env
 sudo bash bot/deploy/install-bot.sh                # /opt/snippet-bot + servizio systemd; anche per aggiornare
-php bin/snippet_tg.php --allow <tg_user_id> <username_web>
+sudo -u www-data php /var/www/html/snippet/bin/snippet_tg.php --allow <tg_user_id> <username_web>
 ```
 
 I messaggi in attesa di consegna stanno in `/var/lib/snippet-bot/in-attesa`
@@ -329,19 +368,18 @@ solo se nient'altro lì risponde in HTTP.
 Se non si riesce più a entrare, dal server:
 
 ```bash
-sudo -u www-data php bin/snippet_access.php --status          # passkey, codici, ultimi accessi
-sudo -u www-data php bin/snippet_access.php --password-only   # spegne il doppio passo
-sudo -u www-data php bin/snippet_access.php --new-password    # nuova password, chiude tutte le sessioni
+sudo -u www-data php /var/www/html/snippet/bin/snippet_access.php --status          # passkey, codici, ultimi accessi
+sudo -u www-data php /var/www/html/snippet/bin/snippet_access.php --password-only   # spegne il doppio passo
+sudo -u www-data php /var/www/html/snippet/bin/snippet_access.php --new-password    # nuova password, chiude tutte le sessioni
 ```
 
 ### Importare un archivio grande
 
-Dal web si importano fino a 25 MB per file. Oltre, dal server (con lo script di
-installazione l'app sta in `APP_DIR`):
+Dal web si importano fino a 25 MB per file. Oltre, dal server:
 
 ```bash
-sudo -u www-data php bin/snippet_import.php /percorso/del/vault          # solo l'anteprima
-sudo -u www-data php bin/snippet_import.php --yes /percorso/del/vault    # importa
+sudo -u www-data php /var/www/html/snippet/bin/snippet_import.php /percorso/del/vault          # solo l'anteprima
+sudo -u www-data php /var/www/html/snippet/bin/snippet_import.php --yes /percorso/del/vault    # importa
 ```
 
 Accetta cartelle, ZIP e singoli file, leggibili dall'utente `www-data`. Gli ZIP
