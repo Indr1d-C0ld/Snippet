@@ -67,8 +67,8 @@ function import_open(array $paths): array {
         $s = $zip->statIndex($i);
         if ($s === false || str_ends_with($s['name'], '/')) continue;
         $size = (int)$s['size'];
-        $add($s['name'], $size, (int)$s['mtime'], static function (?string $dest = null) use ($zip, $i, $size): string {
-          $in = $zip->getStreamIndex($i);
+        $add($s['name'], $size, (int)$s['mtime'], static function (?string $dest = null) use ($zip, $s, $size): string {
+          $in = $zip->getStream($s['name']);        // getStreamIndex() c'e' solo da PHP 8.2
           if ($in === false) throw new RuntimeException('archivio protetto da password o danneggiato');
           // non piu' di quanto l'archivio dichiara: una "bomba" si ferma qui
           if ($dest === null) $out = (string)stream_get_contents($in, $size + 1);

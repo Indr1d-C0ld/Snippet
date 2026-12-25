@@ -154,6 +154,21 @@ group('importazione: tutto o niente', function () {
   eq((int)$db->querySingle('SELECT COUNT(*) FROM entries'), 0, 'nessuna voce a meta\'');
 });
 
+if (class_exists('ZipArchive')) group('importazione: nomi accentati negli ZIP', function () {
+  $p = dirname((string)cfg()['db_path']) . '/nomi.zip';
+  $z = new ZipArchive();
+  $z->open($p, ZipArchive::CREATE);
+  $z->addFromString('Città/Perché no.md', 'uno');
+  $z->addFromString('x.md', 'due');
+  $z->close();
+  // "\x82.md": nome in CP437, come negli ZIP fatti da Windows
+  $b = str_replace('x.md', "\x82.md", (string)file_get_contents($p));
+  file_put_contents($p, $b);
+  $got = array_map(static fn($f) => ($f['get'])(), import_open([$p]));
+  ksort($got);
+  eq($got, ['Città/Perché no.md' => 'uno', 'é.md' => 'due'], 'letti tutti, UTF-8 e CP437');
+});
+
 if (class_exists('ZipArchive')) group('importazione: andata e ritorno con lo ZIP di snippet', function () {
   $db = fresh_db();
   save($db, 'da cancellare');                            // cosi' i numeri non coincidono
