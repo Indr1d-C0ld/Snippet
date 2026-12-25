@@ -11,6 +11,11 @@ sul server non c'è niente da installare.
   Rotazione, verifica senza chiave, prova di ripristino, timer notturno e avvisi
   sul desktop.
 
+### Corretto
+- Il promemoria della prova di ripristino compariva già alla prima copia, come
+  avviso urgente che restava sullo schermo. Ora è una notifica normale, non prima
+  di 7 giorni.
+
 ## 2026-12-25 (notte) — Accesso: passkey, codici di recupero, registro
 
 Prima parte della quinta tappa. Schema del database dalla versione 10 alla 11,

@@ -292,8 +292,8 @@ finché non ruotano. `--limite 500` in `prepara` limita la rete a 500 KiB/s.
 
 **Controlli.** Prima di accettare una copia ne verifica il database. Se le voci si
 sono più che dimezzate avvisa e non cancella le versioni vecchie. Sul desktop
-avvisa anche se da 3 giorni non riesce una copia, e se da 90 giorni non si fa una
-prova di ripristino. `verifica` controlla i file senza bisogno della chiave;
+avvisa anche se da 3 giorni non riesce una copia. Se da 90 giorni non si fa una
+prova di ripristino la ricorda, al massimo una volta alla settimana. `verifica` controlla i file senza bisogno della chiave;
 `elenco` mostra le versioni. La cartella si può copiare anche in uno spazio online:
 in chiaro ci sono solo date, conteggi e impronte dei file cifrati.
 

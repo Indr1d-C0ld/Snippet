@@ -100,7 +100,6 @@ class Copia(unittest.TestCase):
         self.assertIn("1 voci, 2 allegati (2 nuovi)", self.ok("copia"))
         self.assertEqual([p.name for p in self.t.glob("s.db*")], ["s.db"], "sul server non resta niente")
         self.assertIn("integri", self.ok("verifica"))
-        self.assertIn("Non l'hai mai fatto", (self.t / "avvisi").read_text())
         self.assertIn("si può ripristinare", self.ok("prova", *self.frase()))
         self.ok("ripristina", str(self.t / "fuori"), *self.frase())
         for p in ("2026/12/foto uno.jpg", "2026/12/-à strano\n.txt"):
@@ -205,6 +204,23 @@ class Copia(unittest.TestCase):
         self.no("copia")
         self.assertIn("nessun avviso", self.ok("avvisa"))
         self.assertEqual(len(off.versioni(self.dest)), 1)
+
+    def test_promemoria_della_prova(self):
+        avvisi, giorno = self.t / "avvisi", 86400
+        self.ok("copia")
+        self.assertFalse(avvisi.exists(), "nessun promemoria appena cominciato")
+        v = self.dest / "versioni"
+        (v / off.versioni(self.dest)[0]).rename(v / time.strftime("%Y%m%d-%H%M%S", time.localtime(time.time() - 8 * giorno)))
+        self.ok("copia")
+        self.ok("copia")
+        self.assertEqual(len(avvisi.read_text().splitlines()), 1, "una volta alla settimana")
+        self.assertIn("-u normal", avvisi.read_text())
+        self.ok("prova", *self.frase())
+        for giorni, attesi in ((89, 1), (91, 2)):
+            for n, g in (("ultima-prova.txt", giorni), (".ricordato", 8)):
+                os.utime(self.dest / n, (time.time() - g * giorno,) * 2)
+            self.ok("copia")
+            self.assertEqual(len(avvisi.read_text().splitlines()), attesi, giorni)
 
     def test_diario_svuotato(self):
         for i in range(5):

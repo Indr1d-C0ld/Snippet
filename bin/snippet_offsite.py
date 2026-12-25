@@ -410,18 +410,22 @@ def copia(c, _a):
 
 
 # ---- avvisi ----------------------------------------------------------------
-def notifica(titolo, testo):
+def notifica(titolo, testo, urgenza="critical"):
+    """«critical» resta sullo schermo finche' non la si chiude: solo per i guasti."""
     di(f"{titolo}. {testo}")
     if shutil.which("notify-send"):
-        subprocess.run(["notify-send", "-u", "critical", "-a", "snippet", titolo, testo], check=False)
+        subprocess.run(["notify-send", "-u", urgenza, "-a", "snippet", titolo, testo], check=False)
 
 
 def ricorda_prova(dest):
+    """Una volta alla settimana al massimo, e mai nei primi giorni."""
     p, r = dest / "ultima-prova.txt", dest / ".ricordato"
-    fatta = time.time() - p.stat().st_mtime if p.exists() else None
-    if (fatta is None or fatta > PROVA_GIORNI * 86400) and not (r.exists() and time.time() - r.stat().st_mtime < 7 * 86400):
+    da = p.stat().st_mtime if p.exists() else quando(versioni(dest)[0]).timestamp()
+    limite = PROVA_GIORNI if p.exists() else 7
+    if time.time() - da > limite * 86400 and not (r.exists() and time.time() - r.stat().st_mtime < 7 * 86400):
         r.touch()
-        notifica("snippet: prova il ripristino delle copie", "Non l'hai mai fatto" if fatta is None else f"L'ultima prova è di {int(fatta / 86400)} giorni fa")
+        notifica("snippet: prova il ripristino delle copie",
+                 f"L'ultima prova è di {int((time.time() - da) / 86400)} giorni fa" if p.exists() else "Non l'hai ancora mai fatto", "normal")
 
 
 def avvisa(c, _a):
