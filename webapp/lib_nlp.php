@@ -796,6 +796,16 @@ function entry_save(SQLite3 $db, array $in, ?callable $after = null): array {
   });
 }
 
+/**
+ * Istante in cui una bozza offline e' stata scritta (ms dal 1970, dal
+ * dispositivo) -> data UTC della voce. '' = adesso, se manca o non e' credibile.
+ */
+function written_at(mixed $ms): string {
+  if (!is_string($ms) || !ctype_digit($ms)) return '';
+  $t = intdiv((int)$ms, 1000);
+  return ($t > time() - 366 * 86400 && $t <= time() + 300) ? gmdate('Y-m-d H:i:s', min($t, time())) : '';
+}
+
 /** Umore e luogo letti dal testo -> colonne della voce. */
 function entry_bind_meta(SQLite3Stmt $st, array $d): void {
   $p = $d['place'];

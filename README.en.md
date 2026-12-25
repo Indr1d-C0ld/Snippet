@@ -106,6 +106,8 @@ by [RSSIntel](https://github.com/Indr1d-C0ld/RSSIntel).
   fallback.
 - Optional **second step**: along with the password you also need a passkey or one
   of ten **recovery codes**, each valid only once.
+- **Android app** (in progress): the server side is ready. A phone is connected with a
+  single-use code and disconnected from the site.
 - **Access log**, successes and failures, kept for a year; remembered devices can be
   disconnected one by one or all together. Changing passkeys, codes or password
   requires having recently confirmed your identity.
@@ -113,7 +115,7 @@ by [RSSIntel](https://github.com/Indr1d-C0ld/RSSIntel).
   "Remember me" with rotating tokens (selector/validator, theft detection); CSRF
   protection, a restrictive `.htaccess` and a CSP that allows no inline scripts.
 - Bot restricted to the allowed IDs, with a fixed-window PIN gate.
-- API reachable only from loopback, with a bearer token; ML service with no network
+- Bot API reachable only from loopback, with a bearer token; ML service with no network
   access.
 
 **Reading back**
@@ -374,6 +376,7 @@ BOT_API_URL=... INGEST_URL=... INGEST_TOKEN=... python3 tests/bot_harness.py   #
 | `webapp/lib_nlp.php` · `lib_stem.php` · `lib_search.php` | text analysis pipeline, Italian stemmer, search engine |
 | `webapp/lib_access.php` · `lib_passkey.php` · `security.php` | second step, codes, devices, access log; passkeys (WebAuthn) |
 | `webapp/assets/` · `sw.js` | look and themes, drafts, offline queue, recorder, on-device storage |
+| `webapp/app.php` | API for the Android app, with one token per phone |
 | `webapp/api/` | local endpoints (bearer token) for the bot |
 | `bot/snippet_bot.py` | Telegram bot: capture, browsing, editing, transcription, notifications |
 | `ml/snippet_ml.py` | local service: `/embed` (e5-small ONNX) and `/transcribe` (whisper.cpp) |

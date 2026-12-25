@@ -28,13 +28,7 @@ function api_json(array $x, int $code = 200): void {
   }
 
   $tok = (string)($C['ingest_token'] ?? '');
-  $hdr = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
-  if ($hdr === '' && function_exists('apache_request_headers')) {
-    foreach (apache_request_headers() as $k => $v) {
-      if (strcasecmp((string)$k, 'Authorization') === 0) { $hdr = (string)$v; break; }
-    }
-  }
-  $bearer = preg_match('/^Bearer\s+(.+)$/i', trim($hdr), $m) ? trim($m[1]) : '';
+  $bearer = bearer_token();
 
   if ($tok === '' || $tok === 'CHANGE_ME' || $bearer === '' || !hash_equals($tok, $bearer)) {
     api_json(['ok' => false, 'error' => 'token non valido'], 401);

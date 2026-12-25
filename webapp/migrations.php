@@ -257,4 +257,17 @@ return [
       detail     TEXT
     );
   ",
+
+  // 12 - app Android: i dispositivi collegati (lib_access.php, app.php).
+  12 => "
+    CREATE TABLE IF NOT EXISTS app_devices (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash   TEXT NOT NULL UNIQUE,           -- SHA-256 di un gettone da 256 bit
+      name         TEXT NOT NULL,
+      ip           TEXT,
+      created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+      last_used_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  ",
 ];

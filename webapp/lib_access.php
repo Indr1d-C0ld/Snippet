@@ -17,6 +17,9 @@ const ACCESS_STEP2    = 300;    // s: tempo per il secondo passo
 const ACCESS_LOG_DAYS = 365;
 const ACCESS_LOG_FAIL = 1000;   // tentativi falliti conservati: chi insiste non riempie il disco
 const RECOVERY_CODES  = 10;
+const CODE_ABC        = 'abcdefghjkmnpqrstuvwxyz23456789';   // senza i, l, o, 0, 1
+const APP_DAYS        = 90;     // un'app non usata per tanto si scollega da sola
+const APP_PAIR_TTL    = 300;    // s: durata di un codice di collegamento
 
 const ACCESS_EVENTS = [
   'password'        => 'Accesso con password',
@@ -34,6 +37,8 @@ const ACCESS_EVENTS = [
   'two_step_on'     => 'Doppio passo acceso',
   'two_step_off'    => 'Doppio passo spento',
   'revoke'          => 'Dispositivo disconnesso',
+  'app'             => 'App collegata',
+  'app_off'         => 'App scollegata',
   'revoke_all'      => 'Altri dispositivi disconnessi',
 ];
 
@@ -44,6 +49,7 @@ function safe_next(string $n): string {
 
 /** Descrizione breve di un user-agent ("Firefox su Android"). */
 function ua_label(string $ua): string {
+  if (str_starts_with($ua, 'Snippet-Android/')) return 'app Android';
   $b = preg_match('~Firefox/~', $ua) ? 'Firefox' : (preg_match('~Edg/~', $ua) ? 'Edge'
      : (preg_match('~Chrome/~', $ua) ? 'Chrome' : (preg_match('~Safari/~', $ua) ? 'Safari' : 'browser')));
   $o = preg_match('~Android~', $ua) ? 'Android' : (preg_match('~iPhone|iPad~', $ua) ? 'iOS'
@@ -133,7 +139,7 @@ function access_step2(): ?array {
 
 /**
  * Chiude tutte le sessioni e i "Ricordami", tranne quelli di questo
- * dispositivo.
+ * dispositivo, e scollega le app.
  */
 function access_revoke_others(SQLite3 $db, int $uid): void {
   $n = access_epoch($db) + 1;
@@ -143,6 +149,7 @@ function access_revoke_others(SQLite3 $db, int $uid): void {
   $st->bindValue(':u', $uid, SQLITE3_INTEGER);
   $st->bindValue(':s', (string)($_SESSION['sel'] ?? ''), SQLITE3_TEXT);
   $st->execute();
+  $db->exec('DELETE FROM app_devices WHERE user_id = ' . $uid);
 }
 
 /** Riga dell'utente attivo con quel nome, se la password e' giusta. */
@@ -178,6 +185,13 @@ function two_step_set(SQLite3 $db, bool $on): void {
   access_log($db, $on ? 'two_step_on' : 'two_step_off');
 }
 
+/** Codice da leggere e ricopiare, a gruppi di quattro. */
+function random_code(int $len): string {
+  $c = '';
+  for ($k = 0; $k < $len; $k++) $c .= CODE_ABC[random_int(0, strlen(CODE_ABC) - 1)];
+  return implode('-', str_split($c, 4));
+}
+
 function recovery_hash(string $code): string {
   return hash('sha256', preg_replace('/[^a-z0-9]/', '', strtolower($code)) ?? '');
 }
@@ -189,13 +203,8 @@ function recovery_hash(string $code): string {
  * @return list<string>
  */
 function recovery_generate(SQLite3 $db, int $uid): array {
-  $abc = 'abcdefghjkmnpqrstuvwxyz23456789';   // senza i, l, o, 0, 1
   $codes = [];
-  for ($i = 0; $i < RECOVERY_CODES; $i++) {
-    $c = '';
-    for ($k = 0; $k < 16; $k++) $c .= $abc[random_int(0, strlen($abc) - 1)];
-    $codes[] = implode('-', str_split($c, 4));
-  }
+  for ($i = 0; $i < RECOVERY_CODES; $i++) $codes[] = random_code(16);
   db_tx($db, static function () use ($db, $uid, $codes): void {
     $db->exec("DELETE FROM recovery_codes WHERE user_id = $uid");
     $st = $db->prepare('INSERT INTO recovery_codes(code_hash, user_id) VALUES(:h, :u)');
@@ -222,4 +231,82 @@ function recovery_use(SQLite3 $db, int $uid, string $code): bool {
   $st->bindValue(':u', $uid, SQLITE3_INTEGER);
   $st->execute();
   return $db->changes() === 1;
+}
+
+/* ------------------------------------------------------ app collegate
+ *
+ * L'app Android (app.php) entra una volta, con un codice preso da questa pagina
+ * o con la password, e riceve un gettone casuale tutto suo. Qui ne resta solo
+ * l'impronta. Un'app scollegata non puo' piu' leggere ne' scrivere niente.
+ */
+
+/** Codice di collegamento: uno solo alla volta, vale pochi minuti e una volta sola. */
+function app_pair_new(SQLite3 $db, int $uid): string {
+  $code = random_code(8);
+  kv_set($db, 'app.pair', json_encode(['hash' => recovery_hash($code), 'uid' => $uid, 'until' => time() + APP_PAIR_TTL]));
+  return $code;
+}
+
+/** Consuma il codice: id dell'utente, o 0. */
+function app_pair_use(SQLite3 $db, string $code): int {
+  return db_tx($db, static function () use ($db, $code): int {
+    $p = json_decode((string)kv_get($db, 'app.pair', ''), true);
+    if (!is_array($p) || !hash_equals((string)$p['hash'], recovery_hash($code))) return 0;
+    kv_set($db, 'app.pair', null);
+    return (int)$p['until'] >= time() ? (int)$p['uid'] : 0;
+  });
+}
+
+/** Collega un dispositivo e ne rende il gettone, che non si potra' piu' rileggere. */
+function app_device_add(SQLite3 $db, int $uid, string $name, string $how): string {
+  $name = trim(preg_replace('/[\p{C}\s]+/u', ' ', mb_scrub($name, 'UTF-8')) ?? '');
+  $name = $name !== '' ? mb_substr($name, 0, 60, 'UTF-8') : 'telefono';
+  $token = bin2hex(random_bytes(32));
+  $st = $db->prepare('INSERT INTO app_devices(user_id, token_hash, name, ip) VALUES(:u, :h, :n, :i)');
+  $st->bindValue(':u', $uid, SQLITE3_INTEGER);
+  $st->bindValue(':h', hash('sha256', $token), SQLITE3_TEXT);
+  $st->bindValue(':n', $name, SQLITE3_TEXT);
+  $st->bindValue(':i', login_client_ip(), SQLITE3_TEXT);
+  $st->execute();
+  login_note_ok($db, login_client_ip());
+  access_log($db, 'app', true, "$name, $how");
+  return $token;
+}
+
+/**
+ * Dispositivo e utente di un gettone, o null. L'ultimo uso si annota al piu'
+ * una volta all'ora: leggere il diario non deve scrivere su disco ogni volta.
+ */
+function app_device_auth(SQLite3 $db, string $token): ?array {
+  if (!preg_match('/^[a-f0-9]{64}$/', $token)) return null;
+  $st = $db->prepare("SELECT d.id, d.user_id, d.name, d.last_used_at, u.username
+                      FROM app_devices d JOIN users u ON u.id = d.user_id
+                      WHERE d.token_hash = :h AND u.disabled = 0
+                        AND d.last_used_at > datetime('now', '-" . APP_DAYS . " days')");
+  $st->bindValue(':h', hash('sha256', $token), SQLITE3_TEXT);
+  $d = $st->execute()->fetchArray(SQLITE3_ASSOC);
+  if (!$d) return null;
+  if (time() - strtotime($d['last_used_at'] . ' UTC') > 3600) {
+    $st = $db->prepare("UPDATE app_devices SET last_used_at = datetime('now'), ip = :i WHERE id = " . (int)$d['id']);
+    $st->bindValue(':i', login_client_ip(), SQLITE3_TEXT);
+    $st->execute();
+  }
+  return $d;
+}
+
+/** @return list<array> */
+function app_devices(SQLite3 $db, int $uid): array {
+  $db->exec("DELETE FROM app_devices WHERE last_used_at <= datetime('now', '-" . APP_DAYS . " days')");
+  $out = [];
+  $r = $db->query("SELECT id, name, ip, created_at, last_used_at FROM app_devices WHERE user_id = $uid ORDER BY last_used_at DESC, id DESC");
+  while ($x = $r->fetchArray(SQLITE3_ASSOC)) $out[] = $x;
+  return $out;
+}
+
+function app_device_del(SQLite3 $db, int $uid, int $id): bool {
+  $name = $db->querySingle("SELECT name FROM app_devices WHERE id = $id AND user_id = $uid");
+  if ($name === null) return false;
+  $db->exec("DELETE FROM app_devices WHERE id = $id");
+  access_log($db, 'app_off', true, (string)$name);
+  return true;
 }

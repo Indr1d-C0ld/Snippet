@@ -240,7 +240,7 @@ function brief_label(?array $b): string {
         <span class="meta"><?=h((string)$e['slug'])?></span>
       </div>
       <div class="meta" style="margin-top:6px">
-        <?= ['web' => 'scritta dal web', 'telegram' => 'da Telegram', 'import' => 'importata'][(string)$e['source']] ?? h((string)$e['source']) ?>
+        <?= ['web' => 'scritta dal web', 'app' => 'scritta dall\'app', 'telegram' => 'da Telegram', 'import' => 'importata'][(string)$e['source']] ?? h((string)$e['source']) ?>
         <?php if (!empty($e['updated_at'])): ?> · modificata <?=h(fmt_dt((string)$e['updated_at']))?><?php endif; ?>
         <?php if (!empty($e['lang'])): ?> · <?=h((string)$e['lang'])?><?php endif; ?>
         · <?= (int)$e['word_count'] ?> parole

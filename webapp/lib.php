@@ -282,6 +282,17 @@ function csrf_token(): string {
   return (string)($_SESSION['csrf'] ?? '');
 }
 
+/** Gettone di «Authorization: Bearer …», o ''. Apache non sempre lo mette in $_SERVER. */
+function bearer_token(): string {
+  $hdr = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+  if ($hdr === '' && function_exists('apache_request_headers')) {
+    foreach (apache_request_headers() as $k => $v) {
+      if (strcasecmp((string)$k, 'Authorization') === 0) { $hdr = (string)$v; break; }
+    }
+  }
+  return preg_match('/^Bearer\s+(.+)$/i', trim($hdr), $m) ? trim($m[1]) : '';
+}
+
 function csrf_check(): bool {
   $t = (string)($_POST['csrf'] ?? '');
   return $t !== '' && hash_equals((string)($_SESSION['csrf'] ?? ''), $t);
@@ -355,7 +366,7 @@ function users_ensure(SQLite3 $dbw): void {
 /* ----------------  Throttling dei tentativi di login  ---------------- */
 
 /** La stessa dell'ultima versione numerata in CHANGELOG.md. */
-const SNIPPET_VERSION = '1.0.0';
+const SNIPPET_VERSION = '1.1.0';
 
 const LOGIN_WINDOW   = 900;   // finestra di conteggio (s)
 const LOGIN_MAX_FAIL = 8;     // tentativi falliti tollerati nella finestra

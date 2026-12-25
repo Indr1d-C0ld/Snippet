@@ -3,6 +3,22 @@
 Dalla 1.0.0 le versioni sono numerate: il primo numero cambia se per aggiornare
 serve un intervento a mano, il secondo per le novità, il terzo per le correzioni.
 
+## 1.1.0 (non ancora pubblicata) — L'ingresso per l'app Android
+
+Prima tappa dell'app: per ora solo la parte sul server. L'app non c'è ancora.
+Schema del database dalla versione 11 alla 12, con la solita copia prima di
+migrare. Il bot non cambia.
+
+### Nuovo
+- `webapp/app.php`: API per l'app, con un gettone per ogni telefono. Il server ne
+  conserva solo l'impronta.
+- In **Accesso e sicurezza**, la scheda «App Android»: un codice a uso singolo per
+  collegare un telefono e l'elenco di quelli collegati, da scollegare.
+- Le voci scritte dall'app si cercano con `fonte:app`.
+
+### Cambiato
+- «Disconnetti tutti gli altri» e il cambio della password scollegano anche le app.
+
 ## 1.0.0 (2026-12-25) — Prima versione ufficiale
 
 Terza parte della quinta tappa. Lo schema del database non cambia. Il bot

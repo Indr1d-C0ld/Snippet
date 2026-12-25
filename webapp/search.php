@@ -57,7 +57,7 @@ $q       = trim((string)($_GET['q'] ?? ''));
 $tag     = nlp_tag_normalize((string)($_GET['tag'] ?? ''));
 $source  = (string)($_GET['source'] ?? '');
 if ($tag !== '') $q = trim($q . ' tag:' . str_replace(' ', '_', $tag));
-if (in_array($source, ['web', 'telegram', 'import'], true)) $q = trim($q . ' fonte:' . $source);
+if (in_array($source, ['web', 'app', 'telegram', 'import'], true)) $q = trim($q . ' fonte:' . $source);
 $mode    = (string)($_GET['mode'] ?? 'auto');
 if (!in_array($mode, ['auto', 'misto', 'parole', 'significato'], true)) $mode = 'auto';
 $sort    = (string)($_GET['sort'] ?? 'rel');

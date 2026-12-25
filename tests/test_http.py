@@ -814,6 +814,218 @@ class Pagine(unittest.TestCase):
         self.assertEqual(WEB(url)[0], 200)
 
 
+class Cellulare:
+    """L'app Android: niente cookie, un gettone nell'intestazione."""
+    def __init__(self, token=""):
+        self.token, self.b = token, Browser()
+
+    def __call__(self, a, post=None, files=None, hdr=None, **q):
+        h = {"X-Snippet-App": "1", "User-Agent": "Snippet-Android/1.0"}
+        if self.token:
+            h["Authorization"] = "Bearer " + self.token
+        h.update(hdr or {})
+        if files is not None:
+            b = "confine9"
+            data = "".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n' for k, v in post.items()).encode()
+            for field, name, mime, content in files:
+                data += (f'--{b}\r\nContent-Disposition: form-data; name="{field}[]"; filename="{name}"\r\n'
+                         f"Content-Type: {mime}\r\n\r\n").encode() + content + b"\r\n"
+            post, h["Content-Type"] = data + f"--{b}--\r\n".encode(), "multipart/form-data; boundary=" + b
+        elif post == {}:
+            post = b""
+        st, body = self.b("app.php?" + urllib.parse.urlencode({"a": a, **q}), post, h)
+        return st, json.loads(body) if (self.b.headers["Content-Type"] or "").startswith("application/json") else body
+
+
+class App(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        st, j = Cellulare()("login", {"username": "admin", "password": PASSWORD, "device": "Prova\n  di classe"})
+        assert st == 200, j
+        cls.tel = Cellulare(j["token"])
+        cls.me = j
+
+    def setUp(self):
+        db("DELETE FROM login_throttle")
+
+    def code(self):
+        st, body = WEB("security.php", {"csrf": WEB.csrf("security.php"), "action": "app_pair"})
+        self.assertEqual(st, 200)
+        return re.search(r"Codice<br><code>([a-z2-9]{4}-[a-z2-9]{4})</code>", body).group(1)
+
+    def test_info_senza_accesso(self):
+        st, j = Cellulare()("info")
+        self.assertEqual((st, j["ok"], j["app"], j["api"]), (200, True, "snippet", 1))
+        self.assertNotIn("user", j)
+
+    def test_tutto_il_resto_vuole_il_gettone(self):
+        for t in (Cellulare(), Cellulare("0" * 64), Cellulare(TOKEN), Cellulare("x' OR 1=1 --")):
+            for a in ("me", "today", "list", "entry", "file", "boh"):
+                st, j = t(a, e="1", id="1")
+                self.assertEqual((st, j["code"]), (401, "auth"), a)
+            for a in ("save", "transcribe", "logout"):
+                self.assertEqual(t(a, {"client_id": "a" * 16, "body": "intruso"})[0], 401)
+        self.assertEqual(db("SELECT COUNT(*) FROM entries WHERE raw = 'intruso'"), [(0,)])
+
+    def test_la_sessione_del_sito_non_vale_qui(self):
+        self.assertEqual(WEB("app.php?a=me")[0], 401)
+
+    def test_un_modulo_di_un_altro_sito_non_entra(self):
+        st, body = Browser()("app.php?a=login", {"username": "admin", "password": PASSWORD})
+        self.assertEqual((st, json.loads(body)["code"]), (403, "app"))
+        self.assertEqual(self.tel("save", hdr={})[0], 405)   # GET
+
+    def test_accesso_con_password(self):
+        self.assertEqual((self.me["user"], self.me["device"]), ("admin", "Prova di classe"))
+        self.assertRegex(self.me["token"], r"^[0-9a-f]{64}$")
+        self.assertEqual(db("SELECT COUNT(*) FROM app_devices WHERE token_hash = ?", self.me["token"]), [(0,)])
+        st, j = Cellulare()("login", {"username": "admin", "password": "sbagliata"})
+        self.assertEqual((st, j["code"]), (401, "bad_login"))
+        self.assertEqual(db("SELECT event, ok, detail FROM access_log ORDER BY id DESC LIMIT 1"), [("app", 0, "password")])
+
+    def test_codice_di_collegamento(self):
+        c = self.code()
+        st, j = Cellulare()("pair", {"code": c.upper().replace("-", " "), "device": "Telefono nuovo"})
+        self.assertEqual((st, j["device"]), (200, "Telefono nuovo"))
+        self.assertEqual(Cellulare(j["token"])("me")[0], 200)
+        st, j = Cellulare()("pair", {"code": c})
+        self.assertEqual((st, j["code"]), (401, "bad_code"))                 # una volta sola
+        a, b = self.code(), self.code()
+        self.assertEqual(Cellulare()("pair", {"code": a})[0], 401)            # vale solo l'ultimo
+        v = json.loads(db("SELECT value FROM kv WHERE key = 'app.pair'")[0][0])
+        self.assertNotIn(b, json.dumps(v))
+        db("UPDATE kv SET value = ? WHERE key = 'app.pair'", json.dumps({**v, "until": 1}))
+        self.assertEqual(Cellulare()("pair", {"code": b})[0], 401)            # scaduto
+        self.assertEqual(Cellulare()("pair", {"code": ""})[0], 401)
+
+    def test_il_codice_vuole_una_conferma_recente(self):
+        b = Browser().login(remember=True)
+        b.drop("SNIPPETSESS")                                                # rientra col «Ricordami»
+        self.assertEqual(b("security.php", {"csrf": b.csrf("security.php"), "action": "app_pair"})[0], 302)
+        self.assertNotIn("Collega un telefono", b("security.php")[1])
+
+    def test_doppio_passo(self):
+        _, body = WEB("security.php", {"csrf": WEB.csrf("security.php"), "action": "codes"})
+        rec = re.findall(r"<code>((?:[a-z2-9]{4}-){3}[a-z2-9]{4})</code>", body)
+        db("INSERT OR REPLACE INTO kv(key, value) VALUES('access.two_step', '1')")
+        try:
+            d = {"username": "admin", "password": PASSWORD}
+            self.assertEqual(Cellulare()("login", d)[1]["code"], "two_step")
+            self.assertEqual(Cellulare()("login", {**d, "recovery": "aaaa-aaaa-aaaa-aaaa"})[1]["code"], "bad_recovery")
+            self.assertEqual(Cellulare()("login", {**d, "password": "no", "recovery": rec[0]})[1]["code"], "bad_login")
+            self.assertEqual(Cellulare()("login", {**d, "recovery": rec[0]})[0], 200)
+            self.assertEqual(Cellulare()("login", {**d, "recovery": rec[0]})[1]["code"], "bad_recovery")
+            self.assertEqual(Cellulare()("pair", {"code": self.code()})[0], 200)
+        finally:
+            db("DELETE FROM kv WHERE key = 'access.two_step'")
+
+    def test_troppi_tentativi(self):
+        for _ in range(8):
+            Cellulare()("pair", {"code": "aaaa-aaaa"})
+        self.assertEqual(Cellulare()("login", {"username": "admin", "password": PASSWORD})[1]["code"], "locked")
+        self.assertEqual(self.tel("me")[0], 200)                             # chi e' gia' dentro resta dentro
+
+    def test_scollegare(self):
+        def nuovo(nome):
+            return Cellulare(Cellulare()("login", {"username": "admin", "password": PASSWORD, "device": nome})[1]["token"])
+        a, b, c = nuovo("Uno"), nuovo("Due"), nuovo("Tre")
+        self.assertIn("<b>Uno</b>", WEB("security.php")[1])
+        i = db("SELECT id FROM app_devices WHERE name = 'Uno'")[0][0]
+        WEB("security.php", {"csrf": WEB.csrf("security.php"), "action": "app_off", "id": i})
+        self.assertEqual((a("me")[0], b("me")[0]), (401, 200))
+        self.assertEqual((b("logout", {})[0], b("me")[0]), (200, 401))
+        db("UPDATE app_devices SET last_used_at = datetime('now', '-91 days') WHERE name = 'Tre'")
+        self.assertEqual(c("me")[0], 401)
+
+    def test_disconnetti_tutti_scollega_le_app(self):
+        t = Cellulare(Cellulare()("login", {"username": "admin", "password": PASSWORD})[1]["token"])
+        keep = db("SELECT user_id, token_hash, name FROM app_devices WHERE name = 'Prova di classe'")[0]
+        WEB("security.php", {"csrf": WEB.csrf("security.php"), "action": "revoke_others"})
+        self.assertEqual((t("me")[0], self.tel("me")[0]), (401, 401))
+        db("INSERT INTO app_devices(user_id, token_hash, name) VALUES(?, ?, ?)", *keep)
+
+    def test_salva_con_allegato_una_volta_sola(self):
+        d = {"client_id": "app-" + "b" * 20, "body": "Dal telefono, sul molo #mare", "title": "Molo", "mood": "4",
+             "place": "Porto", "tags": "vento, sale", "written_at": str(int((time.time() - 7200) * 1000))}
+        f = [("files", "molo.png", "image/png", PNG)]
+        st, j = self.tel("save", d, f)
+        self.assertEqual(st, 200, j)
+        e = j["entry"]
+        self.assertEqual((e["title"], e["mood"], e["place"], e["source"]), ("Molo", 4, "Porto", "app"))
+        self.assertLessEqual({"mare", "vento", "sale"}, {t["name"] for t in e["tags"] if not t["auto"]})
+        self.assertAlmostEqual(e["created"], time.time() - 7200, delta=60)
+        st, k = self.tel("save", d, f)
+        self.assertEqual((k["duplicate"], k["entry"]["id"]), (True, e["id"]))
+        self.assertEqual(len(k["entry"]["files"]), 1)
+        fid = e["files"][0]["id"]
+        self.assertEqual(self.tel("file", id=fid)[0], 200)
+        self.assertEqual(self.tel.b.raw, PNG)
+        self.assertEqual(self.tel("file", id=fid, hdr={"Range": "bytes=0-3"})[0], 206)
+        self.assertEqual(self.tel.b.raw, PNG[:4])
+        self.assertIn("scritta dall&#039;app" if "&#039;" in WEB("entry.php?e=" + e["slug"])[1] else "scritta dall'app", WEB("entry.php?e=" + e["slug"])[1])
+        self.assertIn(e["slug"], WEB("search.php?q=" + urllib.parse.quote("fonte:app"))[1])
+
+    def test_salvataggi_rifiutati(self):
+        n = db("SELECT COUNT(*) FROM entries")
+        for d, code in (({"body": "senza chiave"}, "bad"), ({"client_id": "c" * 16, "body": "  "}, "empty")):
+            self.assertEqual(self.tel("save", d)[1]["code"], code)
+        st, j = self.tel("save", {"client_id": "c" * 16, "body": "x"}, [("files", "g.bin", "x/y", b"0" * 1500000)])
+        self.assertEqual((st, j["code"]), (422, "refused"))
+        st, j = self.tel("save", {"client_id": "c" * 16, "body": "x"}, [("files", "g.bin", "x/y", b"0" * 3500000)])
+        self.assertEqual((st, j["code"]), (413, "too_big"))
+        self.assertEqual(db("SELECT COUNT(*) FROM entries"), n)
+
+    def test_vocale_trascritto(self):
+        st, j = self.tel("save", {"client_id": "voce" + "d" * 12, "body": ""}, [("voice", "v.webm", "audio/webm", WEBM)])
+        self.assertTrue(j["to_transcribe"], j)
+        self.assertEqual(self.tel("transcribe", {"e": j["entry"]["slug"]})[1]["done"], 1)
+        e = self.tel("entry", e=j["entry"]["slug"])[1]["entry"]
+        self.assertIn("pane di segale", e["text"])
+        self.assertEqual(e["files"][0]["transcript"], "done")
+
+    def test_diario_a_pagine(self):
+        for i in range(5):                                                   # stesso istante: conta anche l'id
+            self.tel("save", {"client_id": f"pagina-{i}-xxxx", "body": f"Pagina numero {i}", "written_at": "%d000" % (time.time() - 3600)})
+        want = [r[0] for r in db("SELECT id FROM entries WHERE archived = 0 ORDER BY created_at DESC, id DESC")]
+        got, after = [], ""
+        while after is not None:
+            j = self.tel("list", limit=2, after=after)[1]
+            got += [e["id"] for e in j["entries"]]
+            after = j["next"]
+        self.assertEqual(got, want)
+        self.assertEqual(self.tel("list", **{"from": "2999-01-01"})[1]["entries"], [])
+        for q in ({"after": "x"}, {"from": "2026-02-31"}, {"from": "ieri"}):
+            self.assertEqual(self.tel("list", **q)[1]["code"], "bad")
+
+    def test_oggi_e_voce(self):
+        a = self.tel("save", {"client_id": "oggi" + "e" * 12, "body": "Una voce di oggi"})[1]["entry"]
+        b = self.tel("save", {"client_id": "oggi" + "f" * 12, "body": f"La riprendo [[{a['id']}]]"})[1]["entry"]
+        t = self.tel("today")[1]
+        self.assertIn(b["id"], [e["id"] for e in t["written"]])
+        self.assertTrue(t["question"]["text"])
+        d = self.tel("entry", e=a["slug"])[1]
+        self.assertEqual(d["entry"]["raw"], "Una voce di oggi")
+        self.assertIn((b["id"], True), [(r["id"], r["cited"]) for r in d["related"]])
+        self.assertEqual(self.tel("entry", e="999999")[1]["code"], "missing")
+
+    def test_leggere_non_scrive(self):
+        self.tel("today")
+        v = db("PRAGMA data_version")
+        with contextlib.closing(sqlite3.connect(TMP / "t.db")) as c:
+            v = c.execute("PRAGMA data_version").fetchone()
+            for a in ("me", "today", "list"):
+                self.tel(a)
+            self.assertEqual(c.execute("PRAGMA data_version").fetchone(), v)
+
+    def test_risposta_compressa(self):
+        for i in range(4):
+            self.tel("save", {"client_id": f"gzip-{i}-xxxxx", "body": "Parole da comprimere " * 30 + str(i)})
+        import gzip
+        self.tel.b("app.php?a=list", None, {"Authorization": "Bearer " + self.tel.token, "Accept-Encoding": "gzip"})
+        self.assertEqual(self.tel.b.headers["Content-Encoding"], "gzip")
+        self.assertTrue(json.loads(gzip.decompress(self.tel.b.raw))["ok"])
+
+
 if __name__ == "__main__":
     if not shutil.which(PHP):
         sys.exit("php non trovato: imposta PHP=")

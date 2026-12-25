@@ -351,7 +351,7 @@ function import_scan_own(array $entries, array $src, string $root): array {
       'pinned' => !empty($e['pinned']), 'archived' => !empty($e['archived']), 'files' => $files, 'links' => [],
       'notes' => array_values(array_filter((array)($e['notes'] ?? []), 'is_array')), 'persons' => array_filter((array)($e['persons'] ?? []), 'is_string'),
       'old' => ['id' => $id, 'slug' => $name], 'info' => $info,
-      'source' => in_array($e['source'] ?? '', ['web', 'telegram', 'import'], true) ? $e['source'] : 'import'];
+      'source' => in_array($e['source'] ?? '', ['web', 'app', 'telegram', 'import'], true) ? $e['source'] : 'import'];
   }
   if ($missing) $plan['warn'][] = "$missing allegati non sono nell'archivio.";
   return $plan;

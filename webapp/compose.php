@@ -57,7 +57,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       'author' => current_user(),
       'source' => 'web',
       'client_id'  => (string)($_POST['client_id'] ?? ''),
-      'created_at' => compose_written_at($_POST['written_at'] ?? null),
+      'created_at' => written_at($_POST['written_at'] ?? null),
       'files_key'  => files_key($files),
     ], static function (int $eid) use ($db, $files): void {
       files_store($db, $eid, $files);   // nella stessa transazione della voce
@@ -82,16 +82,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       exit;
     }
   }
-}
-
-/**
- * Istante in cui una bozza offline e' stata scritta (ms dal 1970, dal
- * dispositivo) -> data UTC della voce. '' = adesso, se manca o non e' credibile.
- */
-function compose_written_at(mixed $ms): string {
-  if (!is_string($ms) || !ctype_digit($ms)) return '';
-  $t = intdiv((int)$ms, 1000);
-  return ($t > time() - 366 * 86400 && $t <= time() + 300) ? gmdate('Y-m-d H:i:s', min($t, time())) : '';
 }
 
 $flash = flash_take();

@@ -59,7 +59,7 @@ function search_parse(string $q): array {
       case 'from':   ($r = search_date_range($v)) ? $out['from'] = $r[0] : $out['bad'][] = $m[0]; break;
       case 'to':     ($r = search_date_range($v)) ? $out['to'] = $r[1] : $out['bad'][] = $m[0]; break;
       case 'theme':  ctype_digit($v) ? $out['theme'] = (int)$v : $out['bad'][] = $m[0]; break;
-      case 'source': in_array($v, ['web', 'telegram', 'import'], true) ? $out['source'] = $v : $out['bad'][] = $m[0]; break;
+      case 'source': in_array($v, ['web', 'app', 'telegram', 'import'], true) ? $out['source'] = $v : $out['bad'][] = $m[0]; break;
       case 'mood':
         [$a, $z] = preg_match('/^([1-5])-([1-5])$/', $v, $x) ? [(int)min($x[1], $x[2]), (int)max($x[1], $x[2])] : array_fill(0, 2, mood_parse(str_replace('_', ' ', $v)));
         $a !== null ? $out['mood'] = [$a, $z] : $out['bad'][] = $m[0];

@@ -100,6 +100,8 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
   in PHP puro, senza librerie né servizi esterni. La password resta come riserva.
 - **Doppio passo** facoltativo: con la password serve anche una passkey o uno dei
   dieci **codici di recupero**, validi una volta sola.
+- **App Android** (in preparazione): l'ingresso sul server c'è già. Un telefono si
+  collega con un codice a uso singolo e si scollega dal sito.
 - **Registro degli accessi**, riusciti e falliti, tenuto un anno; dispositivi
   ricordati da disconnettere uno per uno o tutti insieme. Per cambiare passkey,
   codici o password bisogna aver confermato da poco la propria identità.
@@ -107,7 +109,7 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
   throttling; "Ricordami" a token ruotati (selector/validator, furto rilevato);
   CSRF, `.htaccess` restrittivo e una CSP che non ammette script in linea.
 - Bot vincolato agli ID ammessi, con gate PIN a finestra fissa.
-- API solo da loopback con bearer token; servizio ML senza accesso alla rete.
+- API del bot solo da loopback con bearer token; servizio ML senza accesso alla rete.
 
 **Rileggere**
 
@@ -178,6 +180,7 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 | `webapp/lib_files.php` · `assets/files.js` · `assets/store.js` | allegati: controllo, salvataggio, trascrizione; pulsanti, registratore, archivio sul dispositivo |
 | `webapp/share.php` | destinazione di «Condividi» (di norma la gestisce `sw.js`) |
 | `webapp/lib_tg.php` | quali messaggi Telegram stanno in ogni voce: album e modifiche in chat |
+| `webapp/app.php` | API per l'app Android, con un gettone per ogni telefono |
 | `webapp/api/ingest.php` · `api/bot.php` | endpoint locali (bearer token) per il bot |
 | `bot/snippet_bot.py` | bot Telegram: cattura, navigazione, modifica, trascrizione, notifiche |
 | `ml/snippet_ml.py` | servizio locale: `/embed` (e5-small ONNX) e `/transcribe` (whisper.cpp) |

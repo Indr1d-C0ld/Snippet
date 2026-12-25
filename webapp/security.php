@@ -10,12 +10,13 @@ require_login();
  * Accesso e sicurezza: passkey, codici di recupero, doppio passo, dispositivi,
  * password, registro. Per cambiare qualcosa serve aver dimostrato da poco la
  * propria identita' (ACCESS_FRESH): una sessione lasciata aperta non basta.
- * Disconnettere un dispositivo invece si puo' sempre.
+ * Disconnettere un dispositivo o un'app invece si puo' sempre.
  */
 $me = auth_user();
 $uid = (int)$me['id'];
 $db = db_rw();
 $codes = [];      // appena generati: si vedono solo in questa risposta
+$pair = '';       // idem, il codice per collegare l'app
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   if (!csrf_check()) { http_response_code(403); die('CSRF non valido'); }
@@ -39,10 +40,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       $st->execute();
       if ($db->changes() === 1) access_log($db, 'revoke');
       flash_set('ok', 'Dispositivo disconnesso.');
+    } elseif ($a === 'app_off') {
+      if (app_device_del($db, $uid, (int)($_POST['id'] ?? 0))) flash_set('ok', 'App scollegata: da quel telefono non si entra più.');
     } elseif ($a === 'revoke_others') {
       access_revoke_others($db, $uid);
       access_log($db, 'revoke_all');
-      flash_set('ok', 'Tutti gli altri dispositivi sono stati disconnessi, anche quelli non ricordati.');
+      flash_set('ok', 'Tutti gli altri dispositivi sono stati disconnessi, app comprese.');
     } elseif (!access_is_fresh()) {
       throw new RuntimeException('È passato troppo tempo: conferma chi sei e riprova.');
     } elseif ($a === 'passkey_del') {
@@ -51,6 +54,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash_set('ok', 'Passkey rimossa. Cancellala anche dal dispositivo: da qui non posso farlo.'
           . ($was && !two_step_on($db) ? ' Era l\'ultima: ho spento il doppio passo, ora basta la password.' : ''));
       }
+    } elseif ($a === 'app_pair') {
+      $pair = app_pair_new($db, $uid);
     } elseif ($a === 'codes') {
       $codes = recovery_generate($db, $uid);
     } elseif ($a === 'two_step') {
@@ -72,12 +77,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       access_set_password($db, $uid, $new);
       access_revoke_others($db, $uid);
       access_log($db, 'password_change');
-      flash_set('ok', 'Password aggiornata. Gli altri dispositivi dovranno accedere di nuovo.');
+      flash_set('ok', 'Password aggiornata. Gli altri dispositivi e l\'app dovranno accedere di nuovo.');
     }
   } catch (RuntimeException $e) {
     flash_set('err', $e->getMessage());
   }
-  if (!$codes) { header('Location: security.php'); exit; }
+  if (!$codes && $pair === '') { header('Location: security.php'); exit; }
 }
 
 $flash = flash_take();
@@ -92,6 +97,7 @@ $devices = [];
 $r = $db->query("SELECT id, selector, user_agent, ip, created_at, last_used_at FROM auth_tokens
                  WHERE user_id = $uid AND expires_at > datetime('now') ORDER BY last_used_at DESC");
 while ($x = $r->fetchArray(SQLITE3_ASSOC)) $devices[] = $x;
+$apps = app_devices($db, $uid);
 $log = [];
 $r = $db->query('SELECT * FROM access_log ORDER BY id DESC LIMIT 40');
 while ($x = $r->fetchArray(SQLITE3_ASSOC)) $log[] = $x;
@@ -116,10 +122,21 @@ notice($flash);
   </div>
 <?php endif; ?>
 
+<?php if ($pair !== ''): ?>
+  <div class="card risalto">
+    <h2>Collega l'app</h2>
+    <p>Sul telefono, scrivi nell'app questo indirizzo e questo codice.</p>
+    <p>Indirizzo<br><code><?=h((request_https() ? 'https://' : 'http://') . ($_SERVER['HTTP_HOST'] ?? '') . rtrim(dirname((string)$_SERVER['SCRIPT_NAME']), '/'))?></code></p>
+    <p>Codice<br><code><?=h($pair)?></code></p>
+    <p class="meta">Il codice vale <?= intdiv(APP_PAIR_TTL, 60) ?> minuti e una volta sola. Non darlo a nessuno: chi lo usa legge il diario.</p>
+    <div class="btns"><a class="btn go" href="security.php">Fatto</a></div>
+  </div>
+<?php endif; ?>
+
 <?php if (!$fresh): ?>
   <div class="card risalto">
     <h2>Conferma chi sei</h2>
-    <p class="meta">Per cambiare passkey, codici o password. La conferma vale <?= intdiv(ACCESS_FRESH, 60) ?> minuti.</p>
+    <p class="meta">Per cambiare passkey, codici o password, o per collegare l'app. La conferma vale <?= intdiv(ACCESS_FRESH, 60) ?> minuti.</p>
     <?php if ($here): ?>
       <div data-passkey-box hidden>
         <button class="btn go" type="button" data-passkey="confirm"><?=icon('chiave')?> Conferma con una passkey</button>
@@ -199,7 +216,24 @@ notice($flash);
       <?php endforeach; ?>
     </ul>
     <?php endif; ?>
-    <form method="post" data-confirm="Chiudere l'accesso su tutti gli altri dispositivi?"><?=$hidden('revoke_others')?><button class="btn" type="submit">Disconnetti tutti gli altri</button></form>
+    <form method="post" data-confirm="Chiudere l'accesso su tutti gli altri dispositivi e scollegare l'app?"><?=$hidden('revoke_others')?><button class="btn" type="submit">Disconnetti tutti gli altri</button></form>
+  </div>
+
+  <div class="card">
+    <h2>App Android</h2>
+    <p class="meta">Telefoni collegati. Restano validi <?= APP_DAYS ?> giorni dall'ultimo uso. Se ne perdi uno, scollegalo da qui.</p>
+    <?php if (!$apps): ?><p>Nessuno.</p><?php else: ?>
+    <ul class="lista">
+      <?php foreach ($apps as $d): ?>
+      <li>
+        <span><b><?=h((string)$d['name'])?></b>
+          <span class="meta">collegato il <?=h(fmt_dt((string)$d['created_at'], false))?> · ultimo uso <?=h(fmt_dt((string)$d['last_used_at']))?> · da <?=h((string)$d['ip'])?></span></span>
+        <form method="post" class="inline" data-confirm="Scollegare «<?=h((string)$d['name'])?>»?"><?=$hidden('app_off', (int)$d['id'])?><button class="badge" type="submit">scollega</button></form>
+      </li>
+      <?php endforeach; ?>
+    </ul>
+    <?php endif; ?>
+    <?php if ($fresh): ?><form method="post"><?=$hidden('app_pair')?><button class="btn" type="submit">Collega un telefono</button></form><?php endif; ?>
   </div>
 
   <?php if ($fresh): ?>
