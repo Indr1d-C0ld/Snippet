@@ -275,7 +275,7 @@
       for (const it of needLogin ? [] : items) {
         if (!it.client_id) { it.client_id = uid(); await queue.put(it); }   // bozze di versioni precedenti
         const j = await post('compose.php', {
-          body: it.body || '', title: it.title || '', tags: it.tags || '',
+          body: it.body || '', title: it.title || '', tags: it.tags || '', mood: it.mood || '', place: it.place || '',
           client_id: it.client_id, written_at: String(it.ts || ''),
         }, it.files);
         if (j.ok) { await queue.del(it.id); done++; }
@@ -305,7 +305,7 @@
   }
 
   function bindCompose(form) {
-    compose = bindDraft(form, 'body', ['title', 'tags']);
+    compose = bindDraft(form, 'body', ['title', 'tags', 'mood', 'place']);
     tray = self.snippetTray(form, form.dataset.draft, toast);
     takeShared(form);
     const btn = form.querySelector('button[type="submit"]');
@@ -315,7 +315,7 @@
       btn.disabled = true;
       const files = tray ? await tray.finish() : [];
       const v = compose.values();
-      if (!v.body.trim() && !files.length) { toast('Scrivi qualcosa prima di salvare.'); btn.disabled = false; return; }
+      if (!v.body.trim() && !files.length && !v.mood && !v.place.trim()) { toast('Scrivi qualcosa prima di salvare.'); btn.disabled = false; return; }
       const id = form.elements.client_id;
       const client_id = (id && id.value) || uid();
       compose.save();

@@ -83,6 +83,9 @@ function export_entry_md(array $e, string $att_prefix = ''): string {
   if ($aut) $fm[] = 'auto_tags: [' . implode(', ', array_map('export_yaml', $aut)) . ']';
   if ($e['persons']) $fm[] = 'persons: [' . implode(', ', array_map('export_yaml', $e['persons'])) . ']';
   if ($e['theme']) $fm[] = 'theme: ' . export_yaml((string)$e['theme']);
+  if ($e['mood'] !== null) $fm[] = 'mood: ' . export_yaml(MOODS[(int)$e['mood']]);
+  if ((string)$e['place'] !== '') $fm[] = 'place: ' . export_yaml((string)$e['place']);
+  if ($e['lat'] !== null) $fm[] = 'location: [' . place_coords($e) . ']';
   if ((int)$e['pinned'] === 1) $fm[] = 'pinned: true';
   if ((int)$e['archived'] === 1) $fm[] = 'archived: true';
   $fm[] = '---';
@@ -140,6 +143,7 @@ function export_zip(SQLite3 $db): string {
       'id' => (int)$e['id'], 'slug' => $e['slug'], 'title' => $e['title'], 'body' => $e['body'], 'raw' => $e['raw'],
       'created_at_utc' => $e['created_at'], 'updated_at_utc' => $e['updated_at'], 'source' => $e['source'],
       'pinned' => (int)$e['pinned'] === 1, 'archived' => (int)$e['archived'] === 1,
+      'mood' => $e['mood'], 'place' => $e['place'], 'lat' => $e['lat'], 'lon' => $e['lon'],
       'tags' => $e['tags'], 'persons' => $e['persons'], 'theme' => $e['theme'],
       'notes' => $e['notes'], 'links' => $e['links'],
       'attachments' => array_map(static fn($a) => ['kind' => $a['kind'], 'file' => 'attachments/' . $a['path'],
@@ -218,7 +222,7 @@ function export_book_html(SQLite3 $db, string $from, string $to, string $title):
   <?php foreach ($list as $e): ?>
     <article>
       <h3><?=h(export_label($e))?></h3>
-      <div class="meta"><?=h($e['_local']->format('d/m/Y H:i'))?>
+      <div class="meta"><?=h($e['_local']->format('d/m/Y H:i'))?><?= (string)$e['place'] !== '' ? ' · ' . h((string)$e['place']) : '' ?><?= $e['mood'] !== null ? ' · ' . h(MOODS[(int)$e['mood']]) : '' ?>
         <?php if ($e['persons']): ?> · <?=h(implode(', ', $e['persons']))?><?php endif; ?>
         <?php $man = array_column(array_filter($e['tags'], static fn($t) => !$t['auto']), 'name'); if ($man): ?> · #<?=h(implode(' #', $man))?><?php endif; ?></div>
       <div class="body"><?= entry_render_body(export_strip_tag_lines((string)$e['body'])) ?></div>

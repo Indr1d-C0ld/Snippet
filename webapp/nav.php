@@ -18,8 +18,10 @@ const SECTIONS = [   // chiave => [pagina, nome, icona]
   'people'  => ['people.php',  'Persone',     'persone'],
   'themes'  => ['themes.php',  'Temi',        'temi'],
   'map'     => ['map.php',     'Mappa',       'mappa'],
+  'templates' => ['templates.php', 'Modelli', 'modelli'],
   'stats'   => ['stats.php',   'Statistiche', 'statistiche'],
   'trash'   => ['trash.php',   'Cestino',     'cestino'],
+  'import'  => ['import.php',  'Importa',     'importa'],
   'export'  => ['export.php',  'Esporta',     'esporta'],
   'profile' => ['profile.php', 'Profilo',     'profilo'],
 ];

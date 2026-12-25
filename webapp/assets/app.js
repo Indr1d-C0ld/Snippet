@@ -1,4 +1,5 @@
-/* snippet - ricerca rapida da tastiera e piccole comodita' della pagina. */
+/* snippet - ricerca rapida da tastiera e piccole comodita' della pagina:
+   modelli di voce, posizione del dispositivo, calendario. */
 (() => {
   'use strict';
   const dlg = document.getElementById('quick');
@@ -6,6 +7,67 @@
   // calendario del diario: aperto dove c'e' posto, chiuso sul telefono
   const cal = document.getElementById('filtri');
   if (cal && matchMedia('(min-width: 1000px)').matches) cal.open = true;
+
+  // un modello si aggiunge a quello che c'e' gia', senza cambiare pagina
+  document.querySelectorAll('[data-modello]').forEach((a) => a.addEventListener('click', (ev) => {
+    const t = document.querySelector('#composeForm textarea[name="body"]');
+    if (!t || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    ev.preventDefault();
+    const old = t.value.trimEnd();
+    t.value = (old ? old + '\n\n' : '') + a.dataset.modello;
+    a.closest('details').open = false;
+    t.focus();
+    // il cursore dove si comincia a scrivere: sotto il primo passo
+    const from = old ? old.length + 2 : 0;
+    const step = /^##[^\n]*\n/m.exec(a.dataset.modello);
+    t.setSelectionRange(...Array(2).fill(step ? from + step.index + step[0].length : t.value.length));
+    t.dispatchEvent(new Event('input', { bubbles: true }));
+  }));
+
+  // "Dove sono": le coordinate restano fra questo dispositivo e il diario
+  document.querySelectorAll('[data-geo]').forEach((b) => {
+    if (!navigator.geolocation || !isSecureContext) return;
+    b.hidden = false;
+    const field = b.parentElement.querySelector('input[name="place"]');
+    const say = document.createElement('span');
+    say.className = 'meta';
+    say.setAttribute('role', 'status');
+    b.after(say);
+    b.addEventListener('click', () => {
+      b.disabled = true;
+      say.textContent = 'Cerco la posizione…';
+      navigator.geolocation.getCurrentPosition(async (pos) => {
+        const at = pos.coords.latitude.toFixed(4) + ', ' + pos.coords.longitude.toFixed(4);
+        const name = field.value.replace(/\s*\(?-?\d+\.\d+,\s*-?\d+\.\d+\)?\s*$/, '').trim();
+        field.value = name ? name + ' (' + at + ')' : '(' + at + ')';
+        say.textContent = 'Posizione aggiunta.';
+        if (!name) {
+          let known = false;
+          try {
+            const r = await fetch('place.php', { method: 'POST', credentials: 'same-origin', body: new URLSearchParams({ at }) });
+            const j = await r.json();
+            if (j.known) { known = true; field.value = j.text; say.textContent = 'Riconosciuto: ' + j.text.replace(/ \(.*$/, '') + '.'; }
+          } catch (e) { /* senza rete restano le coordinate */ }
+          if (!known) {
+            say.textContent = 'Scrivi un nome davanti alle coordinate: la prossima volta lo riconosco.';
+            field.value = ' ' + field.value;
+            field.focus();
+            field.setSelectionRange(0, 0);
+          }
+        }
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        b.disabled = false;
+      }, (e) => {
+        say.textContent = e.code === 1 ? 'Il browser non mi permette di leggere la posizione.' : 'Posizione non trovata: scrivi il luogo a mano.';
+        b.disabled = false;
+      }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
+    });
+  });
+
+  // PHP ignora in silenzio i file oltre il suo limite
+  const many = document.querySelector('input[type="file"][data-max]');
+  many?.addEventListener('change', () => many.setCustomValidity(many.files.length > Number(many.dataset.max)
+    ? 'Hai scelto ' + many.files.length + ' file: il massimo è ' + many.dataset.max + '. Mettili in uno ZIP.' : ''));
 
   if (!dlg || !dlg.showModal) return;
   const input = document.getElementById('quickInput');

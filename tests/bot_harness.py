@@ -217,10 +217,21 @@ def scen_commands():
     unlock()
     for c, want in [("/persone", "Persone"), (f"/p {PERSON}", PERSON), ("/temi", "tem"),
                     ("/ricordi", "Ricord"), ("/digest", "settimana"), ("/notifiche", "Notifiche"),
+                    ("/domanda", "💭"), ("/modelli", "Modelli"), ("/umore", "Come stai"),
                     ("/sig problemi con i colleghi", "significato"), ("/help", "trascritti")]:
         LOG.clear()
         b.handle({"message": msg(c)})
         check(any(want.lower() in x.lower() for x in texts()), f"{c}")
+    LOG.clear()
+    b.handle({"message": msg("/umore bene")})
+    card = [x for x in texts() if x.startswith("📝")]
+    check(card and "🙂 bene" in card[-1], "/umore bene: voce di solo umore")
+    slug = next(iter(reversed(b.CARD_MSGS.values())))
+    b.handle(cb(f"mm:{slug}:2"))
+    check(b.api("entry", UID, ref=slug)["entry"]["mood"] == 2, "umore cambiato dalla scheda")
+    q = b.api("question", UID)["text"]
+    b.handle({"message": msg("Una risposta", reply_to={"message_id": 5, "from": {"id": 1, "is_bot": True}, "text": f"💭 {q}\n\nRispondi"})})
+    check(b.api("question", UID)["answered"], "risposta alla domanda del giorno riconosciuta")
     LOG.clear()
     b.handle({"message": msg("/notifiche ricordi 25:99")})
     check(any("non valido" in x for x in texts()), "orario non valido rifiutato")

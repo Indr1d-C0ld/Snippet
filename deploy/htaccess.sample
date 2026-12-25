@@ -6,7 +6,7 @@
 <FilesMatch "\.(sql|db|db-wal|db-shm|sqlite|sqlite3)$">
   Require all denied
 </FilesMatch>
-<FilesMatch "^(config|migrations|lib_files|lib_history|lib_icons|lib_repair|lib_tg|lib_view)\.php$">
+<FilesMatch "^(config|migrations|lib_files|lib_history|lib_icons|lib_import|lib_meta|lib_prompts|lib_repair|lib_tg|lib_view|questions)\.php$">
   Require all denied
 </FilesMatch>
 # copie di sicurezza e file temporanei degli editor: mai serviti

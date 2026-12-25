@@ -236,9 +236,51 @@ class Allegati(Base):
         self.assertIn("20 MB", self.net.sent[-1])
 
     def test_tipo_sconosciuto(self):
-        b.handle({"message": message(text=None, location={"latitude": 1, "longitude": 2})})
+        b.handle({"message": message(text=None, contact={"phone_number": "1", "first_name": "x"})})
         self.assertEqual(self.net.ingested, {})
         self.assertIn("non so ancora salvarlo", self.net.sent[-1])
+
+    def test_posizione(self):
+        b.handle({"message": message(text=None, location={"latitude": 45.46421, "longitude": 9.19}, venue={"title": "Bar  Sport"})})
+        self.assertEqual(self.net.ingested[(7, 1)][0]["place"], "Bar Sport (45.4642, 9.1900)")
+        n = len(self.net.calls)
+        b.handle({"edited_message": message(text=None, location={"latitude": 46, "longitude": 9})})
+        self.assertEqual(len(self.net.calls), n, "la posizione in diretta non riscrive la voce")
+
+
+class Spunti(Base):
+    def test_risposta_alla_domanda(self):
+        q = {"message_id": 9, "from": {"id": 1, "is_bot": True}, "chat": {"id": 7}, "text": "💭 Come va?\n\nRispondi"}
+        self.net.webapp = False
+        b.handle({"message": message(1, "Bene", reply_to_message=q)})
+        b.handle({"edited_message": message(1, "Benone", reply_to_message=q)})
+        self.net.webapp = True
+        self.now += 60
+        b.OUTBOX.retry_due()
+        p = self.net.ingested[(7, 1)][0]
+        self.assertEqual((p["title"], p["text"]), ("Come va?", "Benone"))
+
+    def test_umore(self):
+        for s, n in (("bene", 4), ("Giù", 2), ("giu'", 2), ("così così", 3), ("😄", 5), ("1", 1), ("boh", 0), ("", 0)):
+            self.assertEqual(b.mood_number(s), n, s)
+        b.handle({"message": message(1, "/umore bene\nGiornata lunga")})
+        self.assertEqual(self.net.ingested[(7, 1)][0]["text"], "Giornata lunga\n\n!umore: 4")
+        b.handle({"message": message(2, "/umore boh")})
+        self.assertNotIn((7, 2), self.net.ingested)
+
+    def test_modello_a_passi(self):
+        self.net.api_reply = {"ok": True, "items": [{"id": 3, "name": "Prova", "body":
+                              "# Oggi\n\n## Uno\n\n\n## Due\n\n\n## Tre\n\n- [ ] \n\n#lavoro #casa"}]}
+        b.template_start(7, 7, 3)
+        self.assertIn("1 di 3", self.net.sent[-1])
+        first = self.net.mid
+        b.handle({"message": message(1, "alfa")})
+        self.assertIn("Due", self.net.sent[-1])
+        b.handle({"callback_query": {"id": "c", "from": {"id": 7}, "data": "tk:1", "message": {"message_id": 5, "chat": {"id": 7, "type": "private"}}}})
+        self.assertIn("Tre", self.net.sent[-1])
+        b.handle({"message": message(2, "gamma")})
+        self.assertEqual({k: v[0]["text"] for k, v in self.net.ingested.items()},
+                         {(7, first): "# Oggi\n\n## Uno\nalfa\n\n## Tre\ngamma\n\n#lavoro #casa"})
 
 
 def photo(mid, caption=None, group="g", uid=None, **kw):
@@ -335,7 +377,7 @@ class Modifiche(Base):
     def test_niente_di_nuovo_non_si_dice(self):
         self.reply = {"text": "uguale"}
         b.handle({"edited_message": message()})
-        b.handle({"edited_message": message(text=None, location={"latitude": 1, "longitude": 2})})
+        b.handle({"edited_message": message(text=None, contact={"phone_number": "1", "first_name": "x"})})
         self.assertEqual((self.net.sent, len(self.edits())), ([], 1))
 
     def test_estraneo(self):

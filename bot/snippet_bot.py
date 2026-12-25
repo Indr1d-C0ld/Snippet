@@ -161,11 +161,14 @@ BOT_COMMANDS = [
     ("today", "voci di oggi"),
     ("random", "una voce a caso"),
     ("e", "apri una voce: id, slug o data  [/e 7 • /e 04/09/2026]"),
+    ("domanda", "la domanda del giorno"),
+    ("modelli", "scrivi seguendo un modello"),
+    ("umore", "segna come stai  [/umore bene]"),
     ("ricordi", "cosa scrivevi in questi giorni, mesi e anni fa"),
     ("digest", "riepilogo degli ultimi 7 giorni"),
     ("stats", "numeri e streak"),
     ("saved", "ricerche salvate"),
-    ("notifiche", "ricordi, digest e promemoria"),
+    ("notifiche", "ricordi, domanda, digest e promemoria"),
     ("cestino", "voci eliminate, da ripristinare"),
     ("rebuild", "ricalcola le correlazioni"),
     ("lock", "blocca il bot (richiede il PIN)"),
@@ -181,24 +184,28 @@ HELP = (
     "oppure prima riga breve e poi una riga vuota.\n"
     "<b>Direttive</b>: <code>#tag</code> · <code>[[123]]</code> collega · "
     "<code>!data:01/09/2026</code> · <code>!nolink</code> · <code>!pin</code> · "
-    "<code>!tag:studio, viaggio</code>\n"
+    "<code>!tag:studio, viaggio</code> · <code>!umore:bene</code> · <code>!luogo:Casa</code>\n"
     "<b>Formattazione</b>: <code>*corsivo*</code> · <code>**grassetto**</code> · "
     "righe che iniziano con <code>- </code> diventano elenchi\n\n"
     "<b>Rispondi a una scheda</b> (o al tuo messaggio originale) per aggiungere "
     "testo a quella voce, o una nota.\n"
     "<b>Modifica un tuo messaggio</b> e la voce si aggiorna. Un album diventa una "
-    "voce sola.\n\n"
+    "voce sola.\n"
+    "<b>Manda una posizione</b> per una voce che ricorda il luogo; in risposta a una "
+    "scheda, il luogo si aggiunge a quella voce.\n\n"
     "<b>Comandi</b>\n"
     "/last [n] — ultime voci\n"
     "/search &lt;testo&gt; — ricerca per parole (anche /s). Filtri: "
     "<code>tag:x</code> <code>persona:x</code> <code>da:GG/MM/AAAA</code> "
-    "<code>a:GG/MM/AAAA</code> <code>tema:n</code>\n"
+    "<code>a:GG/MM/AAAA</code> <code>tema:n</code> <code>umore:bene</code> <code>luogo:casa</code>\n"
     "/sig &lt;testo&gt; — ricerca per significato\n"
     "/tag &lt;nome&gt; · /tags — tag\n"
     "/persone · /p &lt;nome&gt; — persone e loro cronologia\n"
     "/temi — temi ricorrenti\n"
     "/day [GG/MM/AAAA] · /today · /random (/r)\n"
     "/e &lt;slug|id&gt; — apri una voce\n"
+    "/domanda — la domanda del giorno · /modelli — scrivere per passi\n"
+    "/umore [bene] — segna come stai\n"
     "/ricordi · /digest — il passato e la settimana\n"
     "/stats · /saved · /notifiche\n"
     "/cestino — voci eliminate, da ripristinare\n"
@@ -344,6 +351,10 @@ def entry_text(d):
         meta += f" · mod. {esc(e['updated'])}"
     if flags:
         meta += "  " + flags
+    if e.get("mood"):
+        meta += f"\n{MOODS[e['mood'] - 1]} {esc(e['mood_name'])}"
+    if e.get("place"):
+        meta += (" · " if e.get("mood") else "\n") + "📍 " + esc(e["place"])
     body = e["body"].strip()
     if len(body) > 1400:
         body = body[:1400].rstrip() + " …"
@@ -412,6 +423,7 @@ def entry_kb(d):
     rows.append([
         {"text": "🗒 nota", "callback_data": f"nt:{s}"},
         {"text": "🏷 +tag", "callback_data": f"tg:{s}"},
+        {"text": "🙂 umore", "callback_data": f"mo:{s}"},
         {"text": "🗑 elimina", "callback_data": f"del:{s}"},
     ])
     extra = [{"text": f"👤 {p['name'][:20]}", "callback_data": f"pp:{p['id']}:1"} for p in d.get("persons", [])[:2]]
@@ -603,6 +615,8 @@ class Outbox:
         with self.lock:
             if key not in self.items or key in self.busy:
                 return False
+            if "snippet_title" in self.items[key]["msg"]:       # risponde sempre alla stessa domanda
+                msg = msg | {"snippet_title": self.items[key]["msg"]["snippet_title"]}
             self.items[key]["msg"] = msg
             self._save(key)
             return True
@@ -717,6 +731,11 @@ class Outbox:
 OUTBOX = None
 
 
+MOODS = ("😞", "🙁", "😐", "🙂", "😄")
+MOOD_NAMES = ("pessimo", "giu", "cosi cosi", "bene", "ottimo")
+Q_MARK = "💭 "                # comincia cosi' ogni messaggio con una domanda
+
+
 def capture(msg, uid):
     """Un messaggio diventa una voce: prima al sicuro su disco, poi l'invio."""
     if album_of(msg):
@@ -754,6 +773,16 @@ def message_text(msg):
     if "\\n" in text or "\\r" in text:
         text = text.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "\n")
     return text
+
+
+def message_place(msg):
+    """Posizione condivisa o luogo di Telegram, come lo scrive la direttiva !luogo."""
+    loc = msg.get("location")
+    if not loc:
+        return ""
+    at = f"({loc['latitude']:.4f}, {loc['longitude']:.4f})"
+    name = re.sub(r"\s+", " ", (msg.get("venue") or {}).get("title", "")).strip()
+    return f"{name} {at}".strip()
 
 
 def file_uid(msg):
@@ -810,6 +839,10 @@ def deliver_message(it, saved):
         "date": msg.get("date", 0), "source": "telegram", "attachments": [],
         "file_uid": file_uid(msg),
     }
+    if msg.get("snippet_title"):
+        payload["title"] = msg["snippet_title"]
+    if message_place(msg):
+        payload["place"] = message_place(msg)
     if msg.get("media_group_id"):
         payload["media_group_id"] = str(msg["media_group_id"])
     files = {}
@@ -833,12 +866,12 @@ def deliver_message(it, saved):
         if kind in ("voice", "audio"):
             audio.append((idx, blob))
 
-    if not text and not files:
+    if not text and not files and not payload.get("place"):
         if missing:
             send(chat_id, "⚠️ Non salvato. " + esc("; ".join(missing)), reply_to=mid)
         else:
             send(chat_id, "Questo tipo di messaggio non so ancora salvarlo: "
-                          "vanno bene testo, foto, vocali, audio, video e documenti.", reply_to=mid)
+                          "vanno bene testo, foto, vocali, audio, video, documenti e posizioni.", reply_to=mid)
         return True
     d, code = post_ingest(payload, files)
     if d is None:
@@ -1188,6 +1221,128 @@ def digest_message(chat_id, uid, quiet=False):
     return True
 
 
+def question_message(chat_id, uid, other=False, quiet=False):
+    """La domanda del giorno: si risponde rispondendo al messaggio. Il titolo
+    della voce si legge da li', quindi vale anche dopo un riavvio."""
+    d = api("question", uid, other=int(other))
+    if not d.get("ok"):
+        if not quiet:
+            send(chat_id, "⚠️ " + esc(d.get("error", "errore")))
+        return False
+    if quiet and d.get("answered"):
+        return False
+
+    def show():
+        lines = [f"{Q_MARK}<b>{esc(d['text'])}</b>", ""]
+        kb = [[{"text": "↻ un'altra", "callback_data": "qo"}]]
+        if d.get("answered"):
+            lines.append("<i>Oggi hai già risposto.</i>")
+            kb[0].insert(0, {"text": "📝 la risposta", "callback_data": f"o:{d['answered']}"})
+        else:
+            lines.append("<i>Rispondi a questo messaggio, anche con un vocale.</i>")
+        for x in d.get("before", []):
+            kb.append([{"text": f"🕰 {x['day']}", "callback_data": f"o:{x['slug']}"}])
+        send(chat_id, "\n".join(lines), kb, content=True)
+    deliver(chat_id, show, "c'è la domanda del giorno")
+    return True
+
+
+def do_templates(chat_id, uid):
+    d = api("templates", uid)
+    if not d.get("ok"):
+        send(chat_id, "⚠️ " + esc(d.get("error", "errore")))
+    elif not d["items"]:
+        send(chat_id, "Nessun modello: si creano dal web, nella pagina Modelli.")
+    else:
+        kb = [[{"text": t["name"], "callback_data": f"tp:{t['id']}"} for t in d["items"][i:i + 2]]
+              for i in range(0, len(d["items"]), 2)]
+        send(chat_id, "📋 <b>Modelli</b> — te lo chiedo un passo alla volta.", kb)
+
+
+def template_start(chat_id, uid, tid):
+    d = api("templates", uid, id=tid)
+    t = next((x for x in d.get("items", []) if x["id"] == tid), None)
+    if not t or "body" not in t:
+        send(chat_id, "⚠️ " + esc(d.get("error", "il modello non c'è più")))
+        return
+    # testa, poi un passo per ogni "## titolo"; dopo l'ultimo passo, le righe di soli tag e direttive
+    head, *steps = re.split(r"^(?=## )", t["body"], flags=re.M)
+    tail = ""
+    if steps:
+        m = re.search(r"\n+((?:(?:#[^\s#]\S*[ \t]*)+|![a-z]+.*)(?:\n(?:(?:#[^\s#]\S*[ \t]*)+|![a-z]+.*))*)\s*$", steps[-1])
+        if m:
+            tail, steps[-1] = m.group(1), steps[-1][:m.start()]
+    STATE[chat_id] = {"await": "template", "name": t["name"], "head": head.rstrip(),
+                      "steps": [s.rstrip() for s in steps] or [""], "tail": tail, "done": []}
+    template_ask(chat_id)
+
+
+def template_ask(chat_id):
+    st = STATE[chat_id]
+    i, n = len(st["done"]), len(st["steps"])
+    step = st["steps"][i]
+    title, _, hint = step.partition("\n")
+    title = title.lstrip("# ").strip() or st["name"]
+    hint = "\n".join(ln for ln in hint.split("\n") if ln.strip(" -[]"))
+    kb = [[{"text": "salta ▸", "callback_data": f"tk:{i}"}]] if n > 1 else []
+    if any(st["done"]) and i < n:
+        kb.append([{"text": "✓ basta così, salva", "callback_data": "tk:end"}])
+    res = send(chat_id, f"📋 <b>{esc(title)}</b>" + (f"  <i>{i + 1} di {n}</i>" if n > 1 else "")
+               + (f"\n<i>{esc(hint)}</i>" if hint else ""), kb + _CANCEL_KB)
+    if res:
+        st.setdefault("mid", res["message_id"])
+
+
+def template_step(chat_id, uid, st, text, msg=None):
+    """Una risposta (o un passo saltato). All'ultima il testo diventa una voce."""
+    st["done"].append(text)
+    if msg:
+        st["msg"] = msg
+    if len(st["done"]) < len(st["steps"]):
+        STATE[chat_id] = st
+        template_ask(chat_id)
+    else:
+        template_save(chat_id, uid, st)
+
+
+def template_save(chat_id, uid, st):
+    if not any(st["done"]):
+        send(chat_id, "Hai saltato tutto: non ho salvato niente.")
+        return
+    parts = [st["head"]] if st["head"] else []
+    for step, answer in zip(st["steps"], st["done"]):
+        if answer:                                  # un passo saltato non lascia titoli vuoti
+            parts.append((step.split("\n", 1)[0] + "\n" + answer) if step else answer)
+    if st["tail"]:
+        parts.append(st["tail"])
+    # va in coda come un messaggio qualsiasi: se la webapp e' ferma, aspetta
+    # La voce appartiene alla prima domanda, non all'ultima risposta: altrimenti
+    # correggere quella in chat sostituirebbe il testo di tutte.
+    capture({"chat": st["msg"]["chat"], "message_id": st.get("mid", st["msg"]["message_id"]),
+             "date": st["msg"].get("date", 0), "text": "\n\n".join(parts)}, uid)
+
+
+def mood_number(s):
+    """'giù', "giu'", '2', 🙁 -> 2; 0 se non e' un umore."""
+    s = s.strip()
+    if s in MOODS:
+        return MOODS.index(s) + 1
+    s = re.sub(r"[^a-z1-5]+", " ", s.lower().replace("ù", "u").replace("ì", "i")).strip()
+    return MOOD_NAMES.index(s) + 1 if s in MOOD_NAMES else int(s) if re.fullmatch(r"[1-5]", s) else 0
+
+
+def mood_message(msg):
+    """'/umore bene' + eventuale testo sotto -> il messaggio da salvare, o None."""
+    first, _, rest = message_text(msg).partition("\n")
+    n = mood_number(first.partition(" ")[2])
+    rest = rest.strip()
+    return n and {k: v for k, v in msg.items() if k != "entities"} | {"text": (rest + "\n\n" if rest else "") + f"!umore: {n}"}
+
+
+def mood_kb(prefix):
+    return [[{"text": m, "callback_data": f"{prefix}:{i}"} for i, m in enumerate(MOODS, 1)]]
+
+
 def do_trash(chat_id, uid):
     d = api("trash", uid)
     if not d.get("ok"):
@@ -1216,14 +1371,17 @@ def settings_view(chat_id, uid, message_id=None):
     txt = ("🔔 <b>Notifiche</b>\n\n"
            f"{on('memories')} <b>Ricordi</b> — ogni giorno alle {esc(s['memories_at'])}, se una settimana, "
            "un mese o un anno fa avevi scritto\n"
+           f"{on('question')} <b>Domanda</b> — la domanda del giorno alle {esc(s['question_at'])}, se non hai già risposto\n"
            f"{on('digest')} <b>Riepilogo</b> — ogni {DAYS_IT[int(dd)]} alle {esc(dt)}\n"
            f"{on('nudge')} <b>Promemoria</b> — dopo {esc(s['nudge_days'])} giorni senza scrivere, alle {esc(s['nudge_at'])}\n\n"
            "<i>Per cambiare gli orari: </i><code>/notifiche ricordi 08:30</code> · "
+           "<code>/notifiche domanda 18:00</code> · "
            "<code>/notifiche riepilogo 7 20:00</code> <i>(giorno 1–7, 7 = domenica)</i> · "
            "<code>/notifiche promemoria 3 21:30</code>\n"
            "<i>Con il PIN attivo, finché il bot è bloccato ricevi solo un avviso senza contenuti.</i>")
     kb = [[{"text": f"{on('memories')} ricordi", "callback_data": "ns:memories"},
-           {"text": f"{on('digest')} riepilogo", "callback_data": "ns:digest"},
+           {"text": f"{on('question')} domanda", "callback_data": "ns:question"}],
+          [{"text": f"{on('digest')} riepilogo", "callback_data": "ns:digest"},
            {"text": f"{on('nudge')} promemoria", "callback_data": "ns:nudge"}]]
     edit(chat_id, message_id, txt, kb) if message_id else send(chat_id, txt, kb)
 
@@ -1236,12 +1394,14 @@ def settings_cmd(chat_id, uid, arg):
     sets = {}
     if p[0] in ("ricordi", "memories") and len(p) == 2:
         sets = {"memories_at": p[1], "memories": "1"}
+    elif p[0] in ("domanda", "question") and len(p) == 2:
+        sets = {"question_at": p[1], "question": "1"}
     elif p[0] in ("riepilogo", "digest") and len(p) == 3:
         sets = {"digest_at": f"{p[1]} {p[2]}", "digest": "1"}
     elif p[0] in ("promemoria", "nudge") and len(p) == 3:
         sets = {"nudge_days": p[1], "nudge_at": p[2], "nudge": "1"}
     if not sets:
-        send(chat_id, "Uso: <code>/notifiche ricordi 08:30</code> · <code>/notifiche riepilogo 7 20:00</code> · "
+        send(chat_id, "Uso: <code>/notifiche ricordi 08:30</code> · <code>/notifiche domanda 18:00</code> · <code>/notifiche riepilogo 7 20:00</code> · "
                       "<code>/notifiche promemoria 3 21:30</code>")
         return
     d = api("settings_set", uid, set=sets)
@@ -1252,7 +1412,7 @@ def settings_cmd(chat_id, uid, arg):
         send(chat_id, "⚠️ " + esc(d.get("error", "errore")))
 
 
-def handle_command(chat_id, uid, text):
+def handle_command(chat_id, uid, text, msg=None):
     parts = text.strip().split(maxsplit=1)
     cmd = parts[0].lower().lstrip("/").split("@")[0]
     arg = parts[1].strip() if len(parts) > 1 else ""
@@ -1324,6 +1484,19 @@ def handle_command(chat_id, uid, text):
                           "id e slug sono sotto il titolo di ogni scheda.")
         else:
             open_entry(chat_id, uid, arg)
+    elif cmd in ("domanda", "question"):
+        question_message(chat_id, uid)
+    elif cmd in ("modelli", "modello", "templates"):
+        do_templates(chat_id, uid)
+    elif cmd in ("umore", "mood"):
+        if arg and msg:
+            m = mood_message(msg)
+            if m:
+                capture(m, uid)
+            else:
+                send(chat_id, "Non conosco questo umore: scegline uno qui.", mood_kb("mq") + _CANCEL_KB)
+        else:
+            send(chat_id, "Come stai?", mood_kb("mq") + _CANCEL_KB)
     elif cmd in ("ricordi", "memories"):
         memories_message(chat_id, uid)
     elif cmd in ("digest", "settimana", "riepilogo"):
@@ -1617,6 +1790,50 @@ def on_callback(cq, uid):
         send(chat_id, f"Invia il nuovo testo della voce.{cut}\n<i>Testo attuale:</i>\n<pre>"
              + esc(raw[:3000]) + "</pre>", kb)
         return
+    if data == "qo":
+        answer_cb(cb_id)
+        tg("deleteMessage", chat_id=chat_id, message_id=mid)
+        question_message(chat_id, uid, other=True)
+        return
+    if data.startswith("tp:"):
+        answer_cb(cb_id)
+        template_start(chat_id, uid, int(data[3:]))
+        return
+    if data.startswith("tk:"):
+        answer_cb(cb_id)
+        st = STATE.get(chat_id) or {}
+        tg("deleteMessage", chat_id=chat_id, message_id=mid)
+        if st.get("await") != "template" or data[3:] not in ("end", str(len(st["done"]))):
+            return                              # pulsante di un passo gia' fatto
+        STATE.pop(chat_id, None)
+        if data == "tk:end":
+            template_save(chat_id, uid, st)
+        else:
+            template_step(chat_id, uid, st, "")
+        return
+    if data.startswith("mo:"):
+        answer_cb(cb_id)
+        slug = data[3:]
+        send(chat_id, f"Umore della voce <code>{esc(it_slug(slug))}</code>:",
+             mood_kb(f"mm:{slug}") + [[{"text": "togli", "callback_data": f"mm:{slug}:"}] + _CANCEL_KB[0]])
+        return
+    if data.startswith("mm:"):
+        _, slug, n = data.split(":")
+        d = api("meta", uid, ref=slug, mood=n)
+        answer_cb(cb_id, "fatto" if d.get("ok") else "errore")
+        if not d.get("ok"):
+            send(chat_id, "⚠️ " + esc(d.get("error", "errore")))
+            return
+        tg("deleteMessage", chat_id=chat_id, message_id=mid)
+        card = max((m for m, s in CARD_MSGS.items() if s == slug), default=None)
+        if not (card and send_entry(chat_id, d, card)):
+            send_entry(chat_id, d)
+        return
+    if data.startswith("mq:"):
+        answer_cb(cb_id)
+        tg("deleteMessage", chat_id=chat_id, message_id=mid)
+        capture({"chat": msg["chat"], "message_id": mid, "date": int(time.time()), "text": f"!umore: {data[3:]}"}, uid)
+        return
     if data.startswith("nt:"):
         STATE[chat_id] = {"await": "note", "ref": data[3:]}
         answer_cb(cb_id)
@@ -1718,6 +1935,19 @@ def on_message(msg):
     # risposta a una scheda (o al messaggio che ha creato una voce):
     # si chiede se aggiungere il testo alla voce, farne una nota o una voce nuova
     rep = msg.get("reply_to_message")
+    if (rep and rep.get("from", {}).get("is_bot") and (rep.get("text") or "").startswith(Q_MARK)
+            and not text.startswith("/") and not msg.get("location")):
+        q = rep["text"].split("\n", 1)[0][len(Q_MARK):].strip()
+        capture(msg | {"snippet_title": q}, uid)
+        return
+    if rep and msg.get("location"):
+        ref = reply_target(chat_id, uid, rep)
+        if ref:
+            d = api("meta", uid, ref=ref, place=message_place(msg))
+            if not d.get("down"):
+                _after_mut(chat_id, d, "✓ luogo aggiunto")
+                return
+            # snippet non risponde: meglio una voce col luogo, piu' tardi, che niente
     if rep and text and not text.startswith("/"):
         ref = reply_target(chat_id, uid, rep)
         if ref:
@@ -1732,10 +1962,14 @@ def on_message(msg):
 
     if text.startswith("/"):
         STATE.pop(chat_id, None)
-        handle_command(chat_id, uid, text)
+        handle_command(chat_id, uid, text, msg)
         return
 
     st = STATE.get(chat_id)
+    if st and st.get("await") == "template" and text:
+        STATE.pop(chat_id, None)
+        template_step(chat_id, uid, st, text, msg)
+        return
     if st and st.get("await") and text:
         handle_awaited(chat_id, uid, st, text)
         return
@@ -1748,8 +1982,12 @@ def on_edited(msg):
     uid, chat_id = msg.get("from", {}).get("id"), msg["chat"]["id"]
     if uid not in ALLOWED_IDS:
         return
-    if not message_text(msg) and not message_files(msg):
+    if msg.get("location") or (not message_text(msg) and not message_files(msg)):
         return                                  # posizione in diretta, sondaggi...
+    if re.match(r"/(umore|mood)\b", message_text(msg)):
+        msg = mood_message(msg)                  # "/umore bene" corretto in "/umore ottimo"
+        if not msg:
+            return
     pend = (STATE.get(chat_id) or {}).get("reply")
     if pend and pend["msg"]["message_id"] == msg["message_id"]:
         pend["text"], pend["msg"] = msg.get("text", ""), msg
@@ -1827,6 +2065,10 @@ def tick():
     if s["memories"] == "1" and minute >= _hm(s["memories_at"]) and st.get("memories") != today:
         mark("memories", today)
         memories_message(chat_id, uid, quiet=True)
+
+    if s.get("question") == "1" and minute >= _hm(s["question_at"]) and st.get("question") != today:
+        mark("question", today)
+        question_message(chat_id, uid, quiet=True)
 
     dday, dtime = s["digest_at"].split(" ")
     week = now.strftime("%G-W%V")

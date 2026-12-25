@@ -155,6 +155,7 @@ function render_entry(array $x, array $extra, array $o = []): void {
       <?php if ((int)$x['pinned'] === 1): ?><span>Fissata</span><?php endif; ?>
       <?php if ((int)$x['archived'] === 1): ?><span>Archiviata</span><?php endif; ?>
       <?php if ((string)$x['source'] === 'telegram'): ?><span>da Telegram</span><?php endif; ?>
+      <?=meta_badges($x)?>
       <?php if ($others): ?><a href="<?=h($url)?>"><?=icon('allegato')?> <?= $others === 1 ? '1 file' : "$others file" ?></a><?php endif; ?>
       <?php foreach ($extra['tags'][(int)$x['id']] ?? [] as $t): ?>
         <a class="t<?= (int)$t['auto'] === 1 ? ' auto' : '' ?>" href="<?=h($tag_url((string)$t['name']))?>">#<?=h((string)$t['name'])?></a>

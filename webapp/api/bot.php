@@ -15,13 +15,15 @@ declare(strict_types=1);
  *      rebuild, whoami; dal 08/10/2026 anche persons, person, person_add,
  *      person_ignore, themes, theme, semantic, similar, hints, append, by_tg,
  *      transcript, links_fetch, memories, digest, idle, settings_get/set;
- *      dal 24/12/2026 trash, trash_restore.
+ *      dal 24/12/2026 trash, trash_restore; dal 25/12/2026 tg_edit, meta,
+ *      templates, question.
  */
 
 require __DIR__ . '/_guard.php';
 require __DIR__ . '/../lib_nlp.php';
 require __DIR__ . '/../lib_search.php';
 require __DIR__ . '/../lib_view.php';
+require __DIR__ . '/../lib_prompts.php';
 require __DIR__ . '/../lib_tg.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
@@ -164,6 +166,7 @@ function b_entry_full(SQLite3 $db, int $eid): array {
       'source' => (string)$e['source'], 'lang' => (string)($e['lang'] ?? ''),
       'wc' => (int)$e['word_count'], 'pinned' => (int)$e['pinned'] === 1,
       'archived' => (int)$e['archived'] === 1,
+      'mood' => (int)($e['mood'] ?? 0), 'mood_name' => MOODS[(int)$e['mood']] ?? '', 'place' => (string)($e['place'] ?? ''),
     ],
     'keywords' => $kw,
     'tags' => ['manual' => $tm, 'auto' => $ta],
@@ -188,6 +191,8 @@ const BOT_SETTINGS = [
   'nudge'       => '1',        // promemoria dopo qualche giorno di silenzio
   'nudge_days'  => '4',
   'nudge_at'    => '21:00',
+  'question'    => '0',        // domanda del giorno: la si accende a mano
+  'question_at' => '18:00',
 ];
 
 function b_settings(SQLite3 $db): array {
@@ -581,6 +586,37 @@ try {
     api_json(['ok' => true, 'hints' => array_intersect_key($res, ['candidates' => 1, 'suggest' => 1])] + b_entry_full($db, $id));
   }
 
+  // umore e luogo: {ref, mood?, place?}; '' = toglie
+  case 'meta': {
+    $id = b_resolve($db, $in['ref'] ?? '');
+    $raw = (string)$db->querySingle('SELECT raw FROM entries WHERE id = ' . $id);
+    $new = raw_put_meta($db, $raw, array_map('strval', array_intersect_key($in, ['mood' => 1, 'place' => 1])));
+    if (trim($new) === '') api_json(['ok' => false, 'error' => 'la voce contiene solo questo: per toglierlo, eliminala'], 400);
+    if ($new !== $raw) entry_update($db, $id, $new, $user, ['reason' => 'umore e luogo']);
+    api_json(['ok' => true] + b_entry_full($db, $id));
+  }
+
+  case 'templates': {
+    $items = [];
+    foreach (templates_list($db) as $t) {
+      $x = ['id' => (int)$t['id'], 'name' => (string)$t['name']];
+      if ($x['id'] === (int)($in['id'] ?? 0)) $x['body'] = template_fill((string)$t['body']);
+      $items[] = $x;
+    }
+    api_json(['ok' => true, 'items' => $items]);
+  }
+
+  // la domanda di oggi, o un'altra; 'answered' = slug della risposta di oggi
+  case 'question': {
+    $q = question_today($db, !empty($in['other']));
+    $today = local_ymd(now_utc());
+    $done = null; $old = [];
+    foreach (question_answers($db, $q, 4) as $x) {
+      if (local_ymd((string)$x['created_at']) === $today) $done ??= (string)$x['slug']; else $old[] = b_row($x);
+    }
+    api_json(['ok' => true, 'text' => $q, 'answered' => $done, 'before' => array_slice($old, 0, 3)]);
+  }
+
   case 'by_tg': {
     $x = tg_lookup($db, (int)($in['chat_id'] ?? 0), (int)($in['message_id'] ?? 0));
     if (!$x) api_json(['ok' => false, 'error' => 'nessuna voce per quel messaggio'], 404);
@@ -673,21 +709,21 @@ try {
   case 'settings_get':
     api_json(['ok' => true, 'settings' => b_settings($db), 'state' => [
       'memories' => kv_get($db, 'bot.sent.memories', ''), 'digest' => kv_get($db, 'bot.sent.digest', ''),
-      'nudge' => kv_get($db, 'bot.sent.nudge', '')]]);
+      'nudge' => kv_get($db, 'bot.sent.nudge', ''), 'question' => kv_get($db, 'bot.sent.question', '')]]);
 
   case 'settings_set': {
     foreach ((array)($in['set'] ?? []) as $k => $v) {
       $k = (string)$k; $v = trim((string)$v);
       if (array_key_exists($k, BOT_SETTINGS)) {
         $ok = match ($k) {
-          'memories', 'digest', 'nudge' => in_array($v, ['0', '1'], true),
-          'memories_at', 'nudge_at' => (bool)preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $v),
+          'memories', 'digest', 'nudge', 'question' => in_array($v, ['0', '1'], true),
+          'memories_at', 'nudge_at', 'question_at' => (bool)preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $v),
           'digest_at' => (bool)preg_match('/^[1-7] ([01]\d|2[0-3]):[0-5]\d$/', $v),
           'nudge_days' => ctype_digit($v) && (int)$v >= 1 && (int)$v <= 60,
         };
         if (!$ok) api_json(['ok' => false, 'error' => "valore non valido per $k: $v"], 400);
         kv_set($db, 'bot.' . $k, $v);
-      } elseif (preg_match('/^sent\.(memories|digest|nudge)$/', $k)) {
+      } elseif (preg_match('/^sent\.(memories|digest|nudge|question)$/', $k)) {
         kv_set($db, 'bot.' . $k, $v);       // segnalibri di invio (anti-doppioni dopo un riavvio)
       }
     }

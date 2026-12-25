@@ -515,9 +515,68 @@ class Ingest(unittest.TestCase):
 
 class Pagine(unittest.TestCase):
     def test_tutte_si_aprono(self):
-        for p in ("today", "more", "compose", "diary", "search", "tags", "people", "themes", "map", "map_data", "stats", "export", "profile", "trash", "manifest"):
+        for p in ("today", "more", "compose", "diary", "search", "tags", "people", "themes", "map", "map_data", "stats", "export", "import", "templates", "profile", "trash", "manifest"):
             with self.subTest(p):
                 self.assertEqual(WEB(p + ".php")[0], 200)
+
+    def test_umore_luogo_e_statistiche(self):
+        for i in range(8):
+            day = time.strftime("%d/%m/%Y", time.localtime(time.time() - 86400 * 6 * i))
+            st, j = WEB.save(f"Giro numero {i} #passeggiata\n!data: {day} 12:00", mood=str(1 + i % 5), place="Parco (45.1, 9.1)"), None
+            self.assertTrue(st["ok"], st)
+        page = WEB("stats.php")[1]
+        for s in ("Settimana per settimana", "Giorno per giorno", "luogo%3A%22Parco%22", "<h2>Luoghi</h2>"):
+            self.assertIn(s, page)
+        self.assertIn("Giro numero", WEB("search.php?q=umore:1+luogo:parco")[1])
+        solo = WEB.save("", mood="4")
+        self.assertTrue(solo["ok"], solo)
+        self.assertFalse(WEB.save("")["ok"])
+        st, body = WEB("place.php", {"at": "45.1001, 9.1001"})
+        self.assertEqual((st, json.loads(body)["known"], json.loads(body)["text"]), (200, True, "Parco (45.1001, 9.1001)"))
+        self.assertEqual((WEB("place.php")[0], Browser()("place.php", {"at": "1.0, 1.0"})[0]), (400, 401))
+        eid, slug = db("SELECT id, slug FROM entries WHERE raw = '!umore: bene'")[0]
+        csrf = WEB.csrf()
+        WEB(f"entry.php?e={slug}", {"csrf": csrf, "action": "meta", "mood": "", "place": ""})
+        self.assertEqual(db("SELECT mood FROM entries WHERE id = ?", eid), [(4,)], "una voce non resta vuota")
+        WEB(f"entry.php?e={slug}", {"csrf": csrf, "action": "meta", "mood": "2", "place": "Parco"})
+        self.assertEqual(db("SELECT mood, place FROM entries WHERE id = ?", eid), [(2, "Parco")])
+
+    def test_modelli_e_domanda(self):
+        csrf = WEB.csrf()
+        WEB("templates.php", {"csrf": csrf, "action": "save", "name": "Prova <b>", "body": "Sono le {ora}"})
+        tid = db("SELECT id FROM templates WHERE name = 'Prova <b>'")[0][0]
+        page = WEB(f"compose.php?modello={tid}")[1]
+        self.assertRegex(page, r"Sono le \d\d:\d\d</textarea>")
+        self.assertNotIn("Prova <b>", page)
+        WEB("templates.php", {"csrf": csrf, "action": "delete", "id": tid})
+        self.assertEqual(WEB("templates.php", {"action": "delete", "id": 1})[0], 403)
+        q = bot("question")["text"]
+        self.assertIn(html.escape(q, quote=True).replace("&#x27;", "&#039;"), WEB("compose.php?domanda")[1])
+        st, j = ingest({"text": "Risposta", "title": q, "from_id": 7, "chat_id": 7, "message_id": 99001, "date": int(time.time()), "attachments": []})
+        self.assertEqual(bot("question")["answered"], j["slug"])
+        self.assertIn("Hai già risposto", WEB("today.php")[1])
+        self.assertTrue(bot("settings_set", set={"question": "1", "question_at": "19:30"})["ok"])
+        self.assertEqual(bot("meta", ref=j["slug"], mood="5", place="45.1, 9.1")["entry"]["mood"], 5)
+        self.assertIn("body", bot("templates", id=bot("templates")["items"][0]["id"])["items"][0])
+
+    def test_importa(self):
+        def send(files, **fields):
+            b = "confine99"
+            data = "".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n' for k, v in {"csrf": WEB.csrf(), **fields}.items())
+            data += "".join(f'--{b}\r\nContent-Disposition: form-data; name="files[]"; filename="{n}"\r\n\r\n{c}\r\n' for n, c in files)
+            return WEB("import.php", (data + f"--{b}--\r\n").encode(), {"Content-Type": "multipart/form-data; boundary=" + b})
+        n = db("SELECT COUNT(*) FROM entries")[0][0]
+        st, page = send([("2020-02-03 Neve <i>.md", "Fiocchi, vedi [[Altra]]"), ("Altra.md", "Testo altrove")])
+        self.assertIn("Importa 2 voci", page)
+        self.assertNotIn("Neve <i>", page)
+        self.assertEqual(db("SELECT COUNT(*) FROM entries")[0][0], n)
+        token = re.search(r'name="token" value="(\w+)"', page).group(1)
+        st, body = WEB("import.php", {"csrf": WEB.csrf(), "token": token, "action": "run"})
+        self.assertEqual((st, db("SELECT COUNT(*) FROM entries")[0][0]), (302, n + 2), body[:500])
+        self.assertIn("2 voci importate", WEB("search.php?q=fonte:import")[1])
+        self.assertEqual(list((TMP / "import").iterdir()), [], "nessun file lasciato indietro")
+        self.assertIn("scaduta", WEB("import.php", {"csrf": WEB.csrf(), "token": "../../att", "action": "run"})[1])
+        self.assertIn("non è un archivio", send([("x.zip", "finto")])[1])
 
     def test_pagina_oggi(self):
         now = time.localtime()

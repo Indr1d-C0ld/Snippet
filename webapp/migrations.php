@@ -199,4 +199,30 @@ return [
     ");
     fill_v9($db);
   },
+
+  // 10 - umore e luogo delle voci (lib_meta.php), modelli e domande proprie
+  //      (lib_prompts.php).
+  10 => static function (SQLite3 $db): void {
+    $db->exec("
+      ALTER TABLE entries ADD COLUMN mood  INTEGER;    -- 1..5
+      ALTER TABLE entries ADD COLUMN place TEXT;
+      ALTER TABLE entries ADD COLUMN lat   REAL;
+      ALTER TABLE entries ADD COLUMN lon   REAL;
+      CREATE INDEX IF NOT EXISTS idx_entries_mood  ON entries(mood)  WHERE mood IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_entries_place ON entries(place) WHERE place IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS templates (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        body       TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE TABLE IF NOT EXISTS questions (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        text       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+    ");
+    require_once __DIR__ . '/lib_prompts.php';
+    templates_seed($db);
+  },
 ];

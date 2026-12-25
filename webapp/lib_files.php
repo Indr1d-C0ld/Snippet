@@ -109,7 +109,7 @@ function files_key(array $files): string {
 /**
  * Salva file gia' ricevuti come allegati della voce. Va chiamata dentro la
  * transazione della voce; se questa fallisce, files_undo() toglie i file.
- * $files: [['tmp','name','size','kind','mime','tg_file_id'?], ...]
+ * $files: [['tmp','name','size','kind','mime','tg_file_id'?,'local'?], ...]
  */
 function files_store(SQLite3 $db, int $eid, array $files): array {
   $dir = rtrim((string)cfg()['attachments_dir'], '/') . '/' . $eid;
@@ -119,7 +119,8 @@ function files_store(SQLite3 $db, int $eid, array $files): array {
     $ext = substr(preg_replace('/[^a-z0-9]/', '', $ext) ?: 'bin', 0, 8);
     if (!is_dir($dir)) @mkdir($dir, 0775, true);
     $fname = bin2hex(random_bytes(8)) . '.' . $ext;
-    if (!move_uploaded_file($f['tmp'], "$dir/$fname")) {
+    // 'local': file preparato da snippet stesso (importazione), non caricato
+    if (!(!empty($f['local']) ? copy($f['tmp'], "$dir/$fname") : move_uploaded_file($f['tmp'], "$dir/$fname"))) {
       // disco pieno o permessi: meglio nessuna voce che una senza allegato
       throw new RuntimeException('allegato non salvato su disco');
     }

@@ -67,7 +67,7 @@ $has_pdf = export_chromium() !== '';
     <div class="meta" style="margin-top:4px">
       Tutte le <?=$n?> voci, una per file Markdown con i metadati in testa (data, tag, persone, tema), ordinate in cartelle
       anno/mese; i <?=$natt?> allegati; un indice <code>README.md</code> e <code>snippet.json</code> con tutto in forma strutturata.
-      Si apre con qualunque editor e si importa in Obsidian o Logseq. È anche una copia di sicurezza leggibile senza snippet.
+      Si apre con qualunque editor e si importa in Obsidian o Logseq. È anche una copia di sicurezza leggibile senza snippet, e si può rimettere dentro da <a href="import.php">Importa</a>.
     </div>
     <a class="btn" href="export.php?fmt=zip" style="margin-top:10px">Scarica lo ZIP</a>
   </div>

@@ -134,6 +134,7 @@ function search_page_url(int $n): string {
       Filtri: <span class="badge">tag:lavoro</span> <span class="badge">persona:jamal</span>
       <span class="badge">persona:"Mario Scarpati"</span> <span class="badge">da:01/09/2026</span>
       <span class="badge">a:09/2026</span> <span class="badge">tema:2</span> <span class="badge">fonte:telegram</span>
+      <span class="badge">umore:bene</span> <span class="badge">umore:1-2</span> <span class="badge">luogo:casa</span>
       · Parole: <span class="badge">diario NOT cucina</span> <span class="badge">"una frase"</span> <span class="badge">berl*</span>
       <?php if ($ml_on): ?>· Per significato: descrivi a parole tue, es. <span class="badge">litigi in ufficio</span><?php endif; ?>
     </div>

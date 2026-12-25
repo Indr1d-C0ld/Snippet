@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-25 (sera) — Umore, luogo, modelli, domanda del giorno, importazione
+
+Terza e ultima parte della terza tappa. Schema del database dalla versione 9
+alla 10, con la solita copia prima di migrare. **Aggiornare prima la webapp, poi
+il bot.**
+
+### Nuovo
+- **Umore e luogo** (`lib_meta.php`): nel testo grezzo come `!umore:` e
+  `!luogo:`, quindi compresi in cronologia, cestino, modifiche ed esportazione.
+  Una voce può essere di solo umore o solo luogo. Filtri `umore:` e `luogo:`
+  nella ricerca, andamento nelle statistiche.
+- **Modelli** e **domanda del giorno** (`templates.php`, `lib_prompts.php`).
+- **Importazione** da Obsidian, da Markdown e dallo ZIP di snippet, dal web
+  (`import.php`) e da riga di comando (`bin/snippet_import.php`).
+- **Bot**: `/umore`, `/domanda`, `/modelli`, pulsante «umore» sulla scheda,
+  posizioni e luoghi di Telegram. La domanda del giorno programmata è spenta
+  finché non la si accende.
+- Nel testo delle voci: collegamenti `[testo](https://…)`, caselle `- [ ]` e
+  `- [x]`, titoli di ogni livello.
+
+### Cambiato
+- L'esportazione include umore, luogo e coordinate, nei metadati e nel JSON.
+- `!umore:` e `!luogo:` scritti nelle voci già presenti restano testo finché la
+  voce non viene modificata.
+- `deploy/htaccess.sample`: negati i nuovi file interni.
+
 ## 2026-12-25 (pomeriggio) — Telegram: album e modifiche
 
 Seconda parte della terza tappa. Schema del database dalla versione 8 alla 9,

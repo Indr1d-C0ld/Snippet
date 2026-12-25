@@ -64,7 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <form method="post" class="compose" id="editForm" data-draft="edit:<?=h((string)$e['slug'])?>">
     <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
     <input type="hidden" name="base" value="<?=h($base)?>">
-    <div class="meta">Testo grezzo (direttive, #tag e [[..]] inclusi). Lo slug <code><?=h((string)$e['slug'])?></code> non cambia.</div>
+    <div class="meta">Testo grezzo (direttive, #tag e [[..]] inclusi; umore e luogo sono le righe <code>!umore:</code> e <code>!luogo:</code>). Lo slug <code><?=h((string)$e['slug'])?></code> non cambia.</div>
     <textarea name="raw" class="compose-body" aria-label="Testo grezzo della voce" autofocus><?=h($raw_val)?></textarea>
     <div class="azioni">
       <a class="btn" href="<?=h(entry_url($e))?>" data-discard>Annulla</a>

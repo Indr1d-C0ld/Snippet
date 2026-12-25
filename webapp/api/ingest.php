@@ -8,7 +8,7 @@ declare(strict_types=1);
  * Corpo:
  *   - application/json: { text, from_id, chat_id, message_id, update_id,
  *                         date (unix), source?, attachments?,
- *                         media_group_id?, file_uid?, edit? }
+ *                         media_group_id?, file_uid?, edit?, title?, place? }
  *   - multipart/form-data: campo `payload` = stesso JSON, piu' file `file0`,
  *     `file1`, ... nell'ordine dell'array `attachments` del payload
  *     (ogni voce: {kind, orig_name, mime, tg_file_id}).
@@ -46,6 +46,8 @@ $chat_id = isset($payload['chat_id']) ? (int)$payload['chat_id'] : null;
 $msg_id  = isset($payload['message_id']) ? (int)$payload['message_id'] : null;
 $upd_id  = isset($payload['update_id']) ? (int)$payload['update_id'] : null;
 $date_ux = isset($payload['date']) ? (int)$payload['date'] : 0;
+$title   = trim((string)($payload['title'] ?? ''));       // risposta a una domanda
+$place   = trim((string)($payload['place'] ?? ''));       // posizione condivisa
 $source  = (string)($payload['source'] ?? 'telegram');
 if (!in_array($source, ['telegram', 'web', 'import'], true)) $source = 'telegram';
 $atts_meta = is_array($payload['attachments'] ?? null) ? array_values($payload['attachments']) : [];
@@ -109,7 +111,7 @@ if ($ex) {
 }
 
 $has_files = !empty($_FILES);
-if ($text === '' && !$has_files) {
+if ($text === '' && !$has_files && $place === '') {
   ingest_status($db, $log_id, 'empty');
   api_json(['ok' => false, 'error' => 'messaggio vuoto'], 400);
 }
@@ -155,7 +157,9 @@ try {
       $res = ['id' => $join, 'slug' => (string)$db->querySingle('SELECT slug FROM entries WHERE id = ' . $join)];
     }
   } else $res = entry_save($db, [
-    'raw'           => $text !== '' ? tg_text($text) : ENTRY_PLACEHOLDER,
+    'raw'           => $text !== '' ? tg_text($text) : ($has_files ? ENTRY_PLACEHOLDER : ''),
+    'title'         => $title,
+    'place'         => $place,
     'author'        => $username,
     'source'        => $source,
     'created_at'    => $created,

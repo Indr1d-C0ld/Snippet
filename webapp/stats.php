@@ -124,6 +124,33 @@ $r = $db->query('SELECT term, SUM(freq) f, COUNT(*) docs FROM entry_keywords GRO
 while ($r && ($x = $r->fetchArray(SQLITE3_ASSOC))) $vocab[] = $x;
 $vmax = $vocab ? max(1, ...array_map(fn($v) => (int)$v['f'], $vocab)) : 1;
 
+/* ---------- umore e luoghi ---------- */
+$moods = array_fill(1, 5, 0);
+$weekm = $wdm = [];         // lunedi' della settimana => [somma, n]; giorno 1..7 => [somma, n]
+$r = $db->query('SELECT mood, created_at FROM entries WHERE archived = 0 AND mood IS NOT NULL');
+while ($x = $r->fetchArray(SQLITE3_ASSOC)) {
+  $m = (int)$x['mood'];
+  $moods[$m]++;
+  $d = new DateTime(local_ymd((string)$x['created_at']));
+  $wd = (int)$d->format('N');
+  $wk = $d->modify('monday this week')->format('Y-m-d');
+  $weekm[$wk] = [($weekm[$wk][0] ?? 0) + $m, ($weekm[$wk][1] ?? 0) + 1];
+  $wdm[$wd] = [($wdm[$wd][0] ?? 0) + $m, ($wdm[$wd][1] ?? 0) + 1];
+}
+$nmood = array_sum($moods);
+$avgmood = $nmood ? array_sum(array_map(static fn($k, $n) => $k * $n, array_keys($moods), $moods)) / $nmood : 0;
+$with = [];                 // tag, persone e luoghi in almeno tre voci con l'umore
+foreach (['tag' => 'SELECT t.name, e.mood FROM entries e JOIN entry_tags x ON x.entry_id = e.id AND x.auto = 0 JOIN tags t ON t.id = x.tag_id',
+          'persona' => 'SELECT p.name, e.mood FROM entries e JOIN entry_persons x ON x.entry_id = e.id JOIN persons p ON p.id = x.person_id',
+          'luogo' => "SELECT e.place AS name, e.mood FROM entries e"] as $k => $sql) {
+  $r = $db->query("SELECT name, COUNT(*) n, AVG(mood) a FROM ($sql WHERE e.archived = 0 AND e.mood IS NOT NULL) WHERE name <> '' GROUP BY name HAVING n >= 3");
+  while ($x = $r->fetchArray(SQLITE3_ASSOC)) $with[] = $x + ['kind' => $k];
+}
+usort($with, static fn($a, $b) => $b['a'] <=> $a['a'] ?: $b['n'] <=> $a['n']);
+if (count($with) > 12) $with = array_merge(array_slice($with, 0, 6), array_slice($with, -6));
+$places = places_list($db, 15);
+$num = static fn(float $v) => number_format($v, 1, ',', '');
+
 $heatmax = 0;
 foreach ($heat as $row) foreach ($row as $v) if ($v > $heatmax) $heatmax = $v;
 $wdlabels = [1 => 'Lun', 2 => 'Mar', 3 => 'Mer', 4 => 'Gio', 5 => 'Ven', 6 => 'Sab', 7 => 'Dom'];
@@ -210,6 +237,70 @@ function bar_row(string $label, int $val, int $max, string $extra = ''): string 
       <?= bar_row(substr($k, 5, 2) . '/' . substr($k, 0, 4), $v, $m12max, 'voci') ?>
     <?php endforeach; ?>
   </div>
+
+  <?php if ($nmood): ?>
+  <div class="card">
+    <h2>Umore</h2>
+    <p class="meta" style="margin-top:4px">Segnato in <?=$nmood === 1 ? 'una voce' : "$nmood voci"?>. In media <?=$num($avgmood)?> su 5.</p>
+    <?php foreach (array_reverse(MOODS, true) as $k => $name) echo bar_row($name, $moods[$k], max($moods), 'voci'); ?>
+    <?php
+      /* media per settimana, ultime 26: un punto per settimana, la linea si
+         interrompe dove non c'e' niente */
+      $pts = [];
+      $mon = (new DateTime('now', tzobj()))->modify('monday this week')->modify('-25 weeks');
+      for ($i = 0; $i < 26; $i++, $mon->modify('+1 week')) {
+        $k = $mon->format('Y-m-d');
+        if (isset($weekm[$k])) $pts[$i] = ['k' => $k, 'a' => $weekm[$k][0] / $weekm[$k][1], 'n' => $weekm[$k][1]];
+      }
+      if (count($pts) >= 2):
+        $X = static fn(int $i) => 76 + $i * 25; $Y = static fn(float $a) => 14 + (5 - $a) * 34;
+        $line = ''; $prev = null;
+        foreach ($pts as $i => $p) { $line .= ($prev === $i - 1 ? 'L' : 'M') . $X($i) . ' ' . round($Y($p['a']), 1); $prev = $i; } ?>
+      <h3 style="margin:22px 0 8px">Settimana per settimana</h3>
+      <svg class="andamento" viewBox="0 0 720 184" role="group" aria-label="Umore medio di ogni settimana negli ultimi sei mesi">
+        <?php foreach (MOODS as $k => $name): ?>
+          <line x1="70" x2="712" y1="<?=$Y($k)?>" y2="<?=$Y($k)?>" stroke="var(--border)"/><text x="62" y="<?=$Y($k) + 4?>" text-anchor="end" fill="var(--fg-muted)"><?=h($name)?></text>
+        <?php endforeach; ?>
+        <?php $lm = ''; for ($i = 0; $i < 26; $i++): $d = (new DateTime('now', tzobj()))->modify('monday this week')->modify('-' . (25 - $i) . ' weeks');
+          if ($d->format('m') !== $lm && $i < 25): $lm = $d->format('m'); if ($i === 0 && $d->modify('+2 weeks')->format('m') !== $lm) continue; ?><text x="<?=$X($i)?>" y="178" fill="var(--fg-muted)"><?=$mesi[(int)$lm]?></text><?php endif; endfor; ?>
+        <path d="<?=$line?>" fill="none" stroke="var(--link)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+        <?php foreach ($pts as $i => $p): $end = (new DateTime($p['k']))->modify('+6 days')->format('Y-m-d');
+          $tip = 'Settimana del ' . fmt_day($p['k']) . ': ' . $num($p['a']) . ' su 5, ' . ($p['n'] === 1 ? 'una voce' : $p['n'] . ' voci'); ?>
+          <a href="search.php?q=<?=h(rawurlencode('umore:1-5 da:' . $p['k'] . ' a:' . $end))?>" aria-label="<?=h($tip)?>"><title><?=h($tip)?></title>
+            <circle cx="<?=$X($i)?>" cy="<?=round($Y($p['a']), 1)?>" r="12" fill="transparent" class="presa"/>
+            <circle cx="<?=$X($i)?>" cy="<?=round($Y($p['a']), 1)?>" r="5" fill="var(--link)" stroke="var(--bg)" stroke-width="2"/></a>
+        <?php endforeach; ?>
+      </svg>
+      <details style="margin-top:8px"><summary class="meta">Come tabella</summary>
+        <table class="confronto"><tr><th>settimana del</th><th>media</th><th>voci</th></tr>
+          <?php foreach ($pts as $p): ?><tr><td><?=h(fmt_day($p['k']))?></td><td><?=$num($p['a'])?></td><td><?=$p['n']?></td></tr><?php endforeach; ?></table></details>
+    <?php endif; ?>
+    <?php if ($nmood >= 7): ksort($wdm); ?>
+      <h3 style="margin:22px 0 8px">Giorno per giorno</h3>
+      <table class="confronto"><tr><th>giorno</th><th>media</th><th>voci</th></tr>
+        <?php foreach ($wdm as $wd => $p): ?><tr><td><?=$wdlabels[$wd]?></td><td><?=$num($p[0] / $p[1])?></td><td><?=$p[1]?></td></tr><?php endforeach; ?></table>
+    <?php endif; ?>
+    <?php if ($with): ?>
+      <h3 style="margin:22px 0 4px">Quando nella voce c'è…</h3>
+      <p class="meta" style="margin:0 0 8px">Solo ciò che compare in almeno tre voci con l'umore. Una media dice che due cose vanno insieme, non che una causa l'altra.</p>
+      <table class="confronto"><tr><th></th><th></th><th>media</th><th>voci</th></tr>
+        <?php foreach ($with as $x): ?><tr><td><a href="search.php?q=<?=h(rawurlencode($x['kind'] . ':"' . $x['name'] . '"'))?>"><?=h((string)$x['name'])?></a></td><td class="meta"><?=$x['kind']?></td><td><?=$num((float)$x['a'])?></td><td><?=(int)$x['n']?></td></tr><?php endforeach; ?></table>
+    <?php endif; ?>
+  </div>
+  <?php endif; ?>
+
+  <?php if ($places): ?>
+  <div class="card">
+    <h2>Luoghi</h2>
+    <hr>
+    <ul class="small">
+      <?php foreach ($places as $x): ?>
+        <li><a href="search.php?q=<?=h(rawurlencode('luogo:"' . $x['place'] . '"'))?>"><b><?=h((string)$x['place'])?></b></a>
+          <span class="meta"><?= (int)$x['n'] === 1 ? 'una voce' : (int)$x['n'] . ' voci' ?>, l'ultima il <?=h(fmt_dt((string)$x['last'], false))?></span></li>
+      <?php endforeach; ?>
+    </ul>
+  </div>
+  <?php endif; ?>
 
   <div class="card">
     <h2>Quando scrivi</h2>

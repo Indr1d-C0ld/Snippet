@@ -34,7 +34,23 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
   una nota: un pensiero si può riprendere nel tempo.
 - Markdown leggero: `**grassetto**`, `*corsivo*`, elenchi, citazioni, link.
 - Direttive: titolo `Titolo :: testo`, `#tag`, `[[123]]` collega, `!data:`,
-  `!pin`, `!nolink`, `!tag:a, b`.
+  `!pin`, `!nolink`, `!tag:a, b`, `!umore:bene`, `!luogo:Casa`.
+
+**Trovare lo spunto**
+
+![Pagina Oggi con la scelta dell'umore e la domanda del giorno, sul telefono; andamento dell'umore nelle statistiche, in tema scuro; anteprima di un'importazione da Obsidian](docs/img/spunti.png)
+
+- **Umore**, cinque facce da pessimo a ottimo: insieme a una voce o da solo, con
+  un tocco. Le statistiche mostrano l'andamento per settimana e per giorno, e la
+  media nelle voci con un certo tag, luogo o persona.
+- **Luogo**: scritto a mano o preso dal dispositivo («Dove sono»), dal bot
+  mandando una posizione. Il nome si scrive una volta: poi snippet riconosce il
+  posto entro 200 metri. Le coordinate non vanno a nessun servizio esterno.
+- **Modelli** di voce da completare (giornata, sogno, riunione, viaggio…), da
+  cambiare o aggiungere. Il bot li propone un passo alla volta.
+- **Domanda del giorno**: cento di serie più le proprie, senza ripeterne nessuna
+  finché non sono passate tutte, con le risposte date in passato. Si può
+  spegnere; nel bot arriva solo se la si accende (`/notifiche domanda 18:00`).
 
 ![Una voce con due foto e una registrazione in corso, sul telefono; la stessa voce salvata, con il vocale trascritto, sul computer](docs/img/allegati.png)
 
@@ -57,7 +73,7 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 
 **Ritrovare**
 - Ricerca unica con filtri nel testo (`tag:` `persona:` `da:` `a:` `tema:`
-  `fonte:`) e tre modalità: **parole** (FTS5), **significato** (embedding),
+  `fonte:` `umore:` `luogo:`) e tre modalità: **parole** (FTS5), **significato** (embedding),
   **mista** (le due classifiche fuse).
 - Mappa forza-diretta (archi colorati per tipo, nodi per tema), pagine Persone
   e Temi, statistiche con calendario annuale dell'attività.
@@ -68,6 +84,11 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 - **Esporta**: ZIP in Markdown (una voce per file, metadati YAML, allegati,
   JSON completo; leggibile in Obsidian/Logseq), un "libro" stampabile per
   periodo e il suo PDF (Chromium headless).
+- **Importa** un vault di Obsidian, note Markdown di altre app o lo ZIP di
+  snippet, con un'anteprima prima di scrivere. Date, tag, titoli, umore e luogo
+  dai metadati o dal nome del file; `[[collegamenti]]` fra note diventano
+  collegamenti fra voci, i file citati diventano allegati. Ripetere
+  un'importazione non crea doppioni.
 
 **Proteggere**
 - Mono-utente; sessione isolata dalle altre app del dominio; login con
@@ -125,6 +146,9 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 | `webapp/search.php` | ricerca con filtri e modalità parole/significato/mista, ricerche salvate |
 | `webapp/tags.php` · `people.php` · `themes.php` | tag (fusioni suggerite), persone (conferme, alias, cronologia), temi |
 | `webapp/map.php` · `stats.php` · `export.php` | mappa, statistiche, esportazione ZIP/libro/PDF |
+| `webapp/templates.php` · `lib_prompts.php` · `questions.php` | modelli di voce, domanda del giorno, domande di serie |
+| `webapp/lib_meta.php` · `place.php` | umore e luogo; riconoscimento di un luogo già usato |
+| `webapp/import.php` · `lib_import.php` · `bin/snippet_import.php` | importazione dal web e da riga di comando |
 | `webapp/quick.php` · `assets/app.js` | ricerca rapida da tastiera |
 | `webapp/nav.php` · `more.php` · `lib_view.php` · `lib_icons.php` | struttura comune delle pagine, menu del telefono, voci da leggere e ricordi, icone |
 | `webapp/assets/style.css` · `assets/theme.js` | veste "Quaderno", tema chiaro e scuro |
@@ -224,6 +248,21 @@ Sono sullo stesso disco: per proteggersi da un guasto vanno copiate anche
 altrove. Una voce eliminata per sempre resta nelle copie finché non ruotano, e
 nella copia `snippet.prima-di-v*.db` fatta prima di un aggiornamento, che si
 può cancellare quando tutto è a posto.
+
+### Importare un archivio grande
+
+Dal web si importano fino a 25 MB per file. Oltre, dal server (con lo script di
+installazione l'app sta in `APP_DIR`):
+
+```bash
+sudo -u www-data php bin/snippet_import.php /percorso/del/vault          # solo l'anteprima
+sudo -u www-data php bin/snippet_import.php --yes /percorso/del/vault    # importa
+```
+
+Accetta cartelle, ZIP e singoli file, leggibili dall'utente `www-data`. Gli ZIP
+richiedono il modulo `zip` di PHP. Le voci entrano tutte insieme o nessuna.
+Limiti: i tag annidati diventano semplici (`#a/b` → `#a-b`), i campi YAML che
+snippet non conosce vengono segnalati e non importati.
 
 ### Test
 

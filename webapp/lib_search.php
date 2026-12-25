@@ -6,7 +6,7 @@ declare(strict_types=1);
  *
  * Una sola casella, con filtri scritti nel testo:
  *   tag:lavoro   persona:jamal   da:01/09/2026   a:30/09/2026   tema:2
- *   fonte:telegram
+ *   fonte:telegram   umore:bene   umore:1-2   luogo:casa
  * (le date accettano anche AAAA-MM-GG, MM/AAAA e AAAA; i valori con spazi
  * vanno tra virgolette: persona:"Mario Scarpati").
  *
@@ -24,6 +24,7 @@ require_once __DIR__ . '/lib_nlp.php';
 const SEARCH_FILTER_KEYS = [
   'tag' => 'tag', 'persona' => 'person', 'p' => 'person', 'da' => 'from', 'dal' => 'from',
   'a' => 'to', 'al' => 'to', 'tema' => 'theme', 'fonte' => 'source',
+  'umore' => 'mood', 'luogo' => 'place',
 ];
 
 /** Data dei filtri -> [primo giorno, ultimo giorno] 'AAAA-MM-GG', o null. */
@@ -43,11 +44,11 @@ function search_date_range(string $v): ?array {
 
 /**
  * Separa testo e filtri. Ritorna ['text', 'tags'[], 'persons'[], 'from',
- * 'to', 'theme', 'source', 'desc' (descrizione leggibile), 'bad'[]].
+ * 'to', 'theme', 'source', 'mood' [da, a], 'places'[], 'desc' (descrizione leggibile), 'bad'[]].
  */
 function search_parse(string $q): array {
   $out = ['text' => '', 'tags' => [], 'persons' => [], 'from' => null, 'to' => null,
-          'theme' => null, 'source' => null, 'desc' => '', 'bad' => []];
+          'theme' => null, 'source' => null, 'mood' => null, 'places' => [], 'desc' => '', 'bad' => []];
   $keys = implode('|', array_map('preg_quote', array_keys(SEARCH_FILTER_KEYS)));
   $text = preg_replace_callback('/(?<!\S)(' . $keys . '):(?:"([^"]+)"|(\S+))/iu', static function ($m) use (&$out) {
     $k = SEARCH_FILTER_KEYS[mb_strtolower($m[1], 'UTF-8')];
@@ -59,6 +60,11 @@ function search_parse(string $q): array {
       case 'to':     ($r = search_date_range($v)) ? $out['to'] = $r[1] : $out['bad'][] = $m[0]; break;
       case 'theme':  ctype_digit($v) ? $out['theme'] = (int)$v : $out['bad'][] = $m[0]; break;
       case 'source': in_array($v, ['web', 'telegram', 'import'], true) ? $out['source'] = $v : $out['bad'][] = $m[0]; break;
+      case 'mood':
+        [$a, $z] = preg_match('/^([1-5])-([1-5])$/', $v, $x) ? [(int)min($x[1], $x[2]), (int)max($x[1], $x[2])] : array_fill(0, 2, mood_parse(str_replace('_', ' ', $v)));
+        $a !== null ? $out['mood'] = [$a, $z] : $out['bad'][] = $m[0];
+        break;
+      case 'place':  $out['places'][] = str_replace('_', ' ', $v); break;
     }
     return ' ';
   }, $q) ?? $q;
@@ -70,6 +76,8 @@ function search_parse(string $q): array {
   if ($out['to']) $d[] = 'al ' . fmt_day($out['to']);
   if ($out['theme']) $d[] = 'tema ' . $out['theme'];
   if ($out['source']) $d[] = 'fonte ' . $out['source'];
+  if ($out['mood']) $d[] = 'umore ' . MOODS[$out['mood'][0]] . ($out['mood'][0] !== $out['mood'][1] ? '–' . MOODS[$out['mood'][1]] : '');
+  foreach ($out['places'] as $x) $d[] = "luogo $x";
   $out['desc'] = implode(' · ', $d);
   return $out;
 }
@@ -98,6 +106,14 @@ function search_filter_sql(array $p, bool $archived): array {
   }
   if ($p['theme']) { $w[] = 'e.cluster = :theme'; $b[':theme'] = [$p['theme'], SQLITE3_INTEGER]; }
   if ($p['source']) { $w[] = 'e.source = :src'; $b[':src'] = [$p['source'], SQLITE3_TEXT]; }
+  if ($p['mood']) {
+    $w[] = 'e.mood BETWEEN :m1 AND :m2';
+    $b[':m1'] = [$p['mood'][0], SQLITE3_INTEGER]; $b[':m2'] = [$p['mood'][1], SQLITE3_INTEGER];
+  }
+  foreach ($p['places'] as $i => $n) {
+    $w[] = "e.place LIKE :pl$i ESCAPE '\\'";
+    $b[":pl$i"] = ['%' . addcslashes($n, '%_\\') . '%', SQLITE3_TEXT];
+  }
   return [$w, $b];
 }
 

@@ -52,6 +52,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     header('Location: ' . entry_url($ref)); exit;
   }
+  if ($action === 'meta') {
+    try {
+      $raw = (string)$dbw->querySingle('SELECT raw FROM entries WHERE id=' . $eid);
+      $new = raw_put_meta($dbw, $raw, ['mood' => (string)($_POST['mood'] ?? ''), 'place' => (string)($_POST['place'] ?? '')]);
+      if (trim($new) === '') throw new RuntimeException('Questa voce contiene solo umore e luogo: per toglierli entrambi, eliminala.');
+      if ($new !== $raw) entry_update($dbw, $eid, $new, current_user(), ['reason' => 'umore e luogo']);
+      flash_set('ok', 'Umore e luogo aggiornati.');
+    } catch (Throwable $ex) { flash_set('err', $ex->getMessage()); }
+    header('Location: ' . entry_url($ref)); exit;
+  }
   if ($action === 'person_add' || $action === 'person_ignore') {
     $name = trim((string)($_POST['name'] ?? ''));
     if ($name !== '') {
@@ -238,6 +248,10 @@ function brief_label(?array $b): string {
         <?php if ((int)$e['archived'] === 1): ?> · <?=icon('archivio')?> archiviata<?php endif; ?>
       </div>
 
+      <?php if ($e['mood'] !== null || (string)$e['place'] !== ''): ?>
+        <p class="meta sotto" style="margin:6px 0 0"><?=meta_badges($e)?></p>
+      <?php endif; ?>
+
       <?php if ($flash): ?>
         <div class="meta" style="margin-top:8px"><b><?= $flash[0] === 'ok' ? 'OK:' : 'Errore:' ?></b> <?=h((string)$flash[1])?></div>
       <?php endif; ?>
@@ -270,6 +284,18 @@ function brief_label(?array $b): string {
         </form>
       </div>
     </div>
+
+    <details class="card">
+      <summary><?=icon('luogo')?> <?= $e['mood'] !== null || (string)$e['place'] !== '' ? 'Cambia umore e luogo' : 'Aggiungi umore e luogo' ?></summary>
+      <form method="post" class="intorno row" style="margin-top:12px">
+        <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+        <input type="hidden" name="action" value="meta">
+        <?php mood_field((int)$e['mood']);
+          place_field($db, (string)$e['place'] === '' ? '' : ($e['lat'] !== null && !preg_match('/^-?\d+\.\d+, /', (string)$e['place'])
+            ? place_text(['name' => (string)$e['place'], 'lat' => (float)$e['lat'], 'lon' => (float)$e['lon']]) : (string)$e['place'])); ?>
+        <button class="btn" type="submit">Salva</button>
+      </form>
+    </details>
 
     <div class="card">
       <h2>Note (<?=count($notes)?>)</h2>

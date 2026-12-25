@@ -76,6 +76,7 @@ function fresh_db(): SQLite3 {
   // ogni gruppo che lo chiede riparte da un DB vuoto
   $p = cfg()['db_path'];
   foreach ([$p, "$p-wal", "$p-shm"] as $f) if (is_file($f)) unlink($f);
+  exec('rm -rf ' . escapeshellarg(cfg()['attachments_dir']) . '/*');
   $db = new SQLite3($p);
   $db->enableExceptions(true);
   $db->exec((string)file_get_contents(schema_path()));
