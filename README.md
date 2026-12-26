@@ -100,8 +100,12 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
   in PHP puro, senza librerie né servizi esterni. La password resta come riserva.
 - **Doppio passo** facoltativo: con la password serve anche una passkey o uno dei
   dieci **codici di recupero**, validi una volta sola.
-- **App Android** (in preparazione): l'ingresso sul server c'è già. Un telefono si
-  collega con un codice a uso singolo e si scollega dal sito.
+- **[App Android](app-android/README.md)** (in preparazione): legge e scrive, con foto
+  e vocali, anche senza rete, e si blocca con l'impronta. Un telefono si collega con
+  un codice a uso singolo e si scollega dal sito.
+
+  ![L'app Android: Oggi, il diario, una voce con due foto, la scrittura con un vocale e una foto](app-android/schermate/telefono.webp)
+
 - **Registro degli accessi**, riusciti e falliti, tenuto un anno; dispositivi
   ricordati da disconnettere uno per uno o tutti insieme. Per cambiare passkey,
   codici o password bisogna aver confermato da poco la propria identità.
@@ -181,6 +185,7 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 | `webapp/share.php` | destinazione di «Condividi» (di norma la gestisce `sw.js`) |
 | `webapp/lib_tg.php` | quali messaggi Telegram stanno in ogni voce: album e modifiche in chat |
 | `webapp/app.php` | API per l'app Android, con un gettone per ogni telefono |
+| `app-android/` | app Android nativa (Kotlin, Jetpack Compose) |
 | `webapp/api/ingest.php` · `api/bot.php` | endpoint locali (bearer token) per il bot |
 | `bot/snippet_bot.py` | bot Telegram: cattura, navigazione, modifica, trascrizione, notifiche |
 | `ml/snippet_ml.py` | servizio locale: `/embed` (e5-small ONNX) e `/transcribe` (whisper.cpp) |

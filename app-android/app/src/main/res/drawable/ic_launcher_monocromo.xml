@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Per le icone a tema. Scritto da strumenti/icone.py -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M30,26h44v4h-44zM26,30h4v4h-4zM34,30h4v4h-4zM70,30h8v4h-8zM26,34h4v4h-4zM34,34h4v4h-4zM70,34h4v4h-4zM78,34h4v4h-4zM26,38h4v4h-4zM34,38h4v4h-4zM70,38h4v4h-4zM78,38h4v4h-4zM26,42h4v4h-4zM34,42h4v4h-4zM70,42h4v4h-4zM78,42h4v4h-4zM26,46h4v4h-4zM34,46h4v4h-4zM70,46h4v4h-4zM78,46h4v4h-4zM26,50h4v4h-4zM34,50h4v4h-4zM70,50h4v4h-4zM78,50h4v4h-4zM26,54h4v4h-4zM34,54h4v4h-4zM70,54h4v4h-4zM78,54h4v4h-4zM26,58h4v4h-4zM34,58h4v4h-4zM70,58h4v4h-4zM78,58h4v4h-4zM26,62h4v4h-4zM34,62h4v4h-4zM62,62h12v4h-12zM78,62h4v4h-4zM26,66h4v4h-4zM34,66h4v4h-4zM62,66h12v4h-12zM78,66h4v4h-4zM26,70h4v4h-4zM34,70h44v4h-44zM30,74h4v4h-4zM62,74h8v4h-8zM74,74h4v4h-4zM34,78h28v4h-28zM66,78h12v4h-12z" />
+</vector>

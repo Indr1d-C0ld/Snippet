@@ -35,6 +35,18 @@ jobs:
           DESTDIR="$RUNNER_TEMP/snippet" bash deploy/install.sh
           DESTDIR="$RUNNER_TEMP/snippet" bash deploy/install.sh
 
+  app-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test e compilazione dell'app
+        working-directory: app-android
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+
   da-zero:
     runs-on: ubuntu-latest
     steps:

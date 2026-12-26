@@ -106,8 +106,12 @@ by [RSSIntel](https://github.com/Indr1d-C0ld/RSSIntel).
   fallback.
 - Optional **second step**: along with the password you also need a passkey or one
   of ten **recovery codes**, each valid only once.
-- **Android app** (in progress): the server side is ready. A phone is connected with a
-  single-use code and disconnected from the site.
+- **[Android app](app-android/README.md)** (in progress, in Italian): reads and writes,
+  with photos and voice notes, even offline, and locks with your fingerprint. A phone
+  is connected with a single-use code and disconnected from the site.
+
+  ![The Android app: Today, the diary, an entry with two photos, writing with a voice note and a photo](app-android/schermate/telefono.webp)
+
 - **Access log**, successes and failures, kept for a year; remembered devices can be
   disconnected one by one or all together. Changing passkeys, codes or password
   requires having recently confirmed your identity.
@@ -378,6 +382,7 @@ BOT_API_URL=... INGEST_URL=... INGEST_TOKEN=... python3 tests/bot_harness.py   #
 | `webapp/lib_access.php` · `lib_passkey.php` · `security.php` | second step, codes, devices, access log; passkeys (WebAuthn) |
 | `webapp/assets/` · `sw.js` | look and themes, drafts, offline queue, recorder, on-device storage |
 | `webapp/app.php` | API for the Android app, with one token per phone |
+| `app-android/` | native Android app (Kotlin, Jetpack Compose) |
 | `webapp/api/` | local endpoints (bearer token) for the bot |
 | `bot/snippet_bot.py` | Telegram bot: capture, browsing, editing, transcription, notifications |
 | `ml/snippet_ml.py` | local service: `/embed` (e5-small ONNX) and `/transcribe` (whisper.cpp) |

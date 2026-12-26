@@ -3,13 +3,17 @@
 Dalla 1.0.0 le versioni sono numerate: il primo numero cambia se per aggiornare
 serve un intervento a mano, il secondo per le novità, il terzo per le correzioni.
 
-## 1.1.0 (non ancora pubblicata) — L'ingresso per l'app Android
+## 1.1.0 (non ancora pubblicata) — L'app Android
 
-Prima tappa dell'app: per ora solo la parte sul server. L'app non c'è ancora.
-Schema del database dalla versione 11 alla 12, con la solita copia prima di
+Le prime due tappe dell'app: l'ingresso sul server e una prima versione, 0.1.0,
+che legge e scrive. Schema del database dalla versione 11 alla 12, con la solita copia prima di
 migrare. Il bot non cambia.
 
 ### Nuovo
+- `app-android/`: app nativa per Android 9 o successivo. Pagina Oggi, diario, lettura
+  di una voce con foto, audio, video e documenti; scrittura con vocali, scatti, foto e
+  file. Ciò che si scrive senza rete parte da solo quando la rete torna. Se si vuole,
+  blocco con impronta o PIN e copia cifrata del diario da leggere senza rete.
 - `webapp/app.php`: API per l'app, con un gettone per ogni telefono. Il server ne
   conserva solo l'impronta.
 - In **Accesso e sicurezza**, la scheda «App Android»: un codice a uso singolo per
