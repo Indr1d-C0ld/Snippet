@@ -30,13 +30,19 @@ class Voce(val json: JSONObject) {
     }
 }
 
-class Nota(val testo: String, val creata: Long)
+class Nota(val id: Long, val testo: String, val creata: Long)
 class Legame(val slug: String, val etichetta: String, val giorno: String, val citata: Boolean)
 
 class VocePiena(j: JSONObject) {
     val voce = Voce(j.ogg("entry"))
-    val note = j.optJSONArray("notes").oggetti().map { Nota(it.str("text"), it.optLong("created")) }
+    val note = j.optJSONArray("notes").oggetti().map { Nota(it.optLong("id"), it.str("text"), it.optLong("created")) }
     val legami = j.optJSONArray("related").oggetti().map { Legame(it.str("slug"), it.str("label"), it.str("day"), it.optBoolean("cited")) }
+    val grezzo = j.ogg("entry").str("raw")
+    /** Senza, il server e' piu' vecchio dell'app: la voce si legge e basta. */
+    val base = j.ogg("entry").str("base")
+    val persone = j.optJSONArray("people").oggetti().map { it.optLong("id") to it.str("name") }
+    val tema = j.optJSONObject("theme")?.let { it.optLong("id") to it.str("label") }
+    val versioni = j.optInt("versions")
 }
 
 class Ricordo(val etichetta: String, val giorno: String, val voci: List<Voce>)

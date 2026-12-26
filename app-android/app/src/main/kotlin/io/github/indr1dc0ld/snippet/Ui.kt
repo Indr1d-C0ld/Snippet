@@ -208,7 +208,7 @@ fun VoceInElenco(vm: Modello, v: Voce, conGiorno: Boolean = false, max: Int = 60
 /** Umore, luogo, allegati e tag, sotto la voce. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Sotto(v: Voce, tutto: Boolean = false) {
+fun Sotto(v: Voce, tutto: Boolean = false, apri: ((String) -> Unit)? = null) {
     val t = LocalTema.current
     val audio = v.allegati.count { it.audio }; val altri = v.allegati.count { !it.audio && !it.foto }
     val dati = buildList {
@@ -220,11 +220,11 @@ fun Sotto(v: Voce, tutto: Boolean = false) {
     val tag = v.tag.filter { tutto || !it.second }.ifEmpty { v.tag.take(4) }
     if (dati.isEmpty() && tag.isEmpty()) return
     FlowRow(Modifier.padding(top = 10.dp), Arrangement.spacedBy(12.dp), Arrangement.spacedBy(4.dp)) {
-        dati.forEach { (i, s) -> Row(verticalAlignment = Alignment.CenterVertically) {
+        dati.forEach { (i, s) -> Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
             if (i != null) { Ico(i, lato = 16.dp, colore = t.tenue); Spacer(Modifier.width(5.dp)) }
             Text(s, style = MaterialTheme.typography.labelMedium, color = t.tenue)
         } }
-        tag.forEach { (n, auto) -> Text("#$n", style = MaterialTheme.typography.labelMedium, color = if (auto) t.tenue else t.link) }
+        tag.forEach { (n, auto) -> Text("#$n", if (apri != null) Modifier.align(Alignment.CenterVertically).clickable(onClickLabel = "Voci con questo tag") { apri(n) }.padding(vertical = 8.dp) else Modifier, style = MaterialTheme.typography.labelMedium, color = if (auto) t.tenue else t.link) }
     }
 }
 val MOODI = listOf("pessimo", "giù", "così così", "bene", "ottimo")

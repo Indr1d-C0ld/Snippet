@@ -19,10 +19,12 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** Un errore dell'API: [codice] e' quello del server («auth», «refused»…) o «rete», «vecchia», «indirizzo», «http», «file». */
-class ApiErrore(val codice: String, val http: Int, messaggio: String) : Exception(messaggio) {
+class ApiErrore(val codice: String, val http: Int, messaggio: String, val dati: JSONObject? = null) : Exception(messaggio) {
     /** Il server non si e' fatto sentire: vale la copia sul telefono. */
     val assente get() = codice == "rete" || http >= 500
 }
+
+const val SERVER_VECCHIO = "Per questo serve una versione più recente di Snippet sul server."
 
 /** Il client di webapp/app.php. */
 class Api private constructor(private val ctx: Context) {
@@ -57,7 +59,7 @@ class Api private constructor(private val ctx: Context) {
                     else -> ApiErrore("http", rs.code, "Risposta inattesa dal server (HTTP ${rs.code}).")
                 }
             }
-            if (!j.optBoolean("ok")) throw ApiErrore(j.str("code", "http"), rs.code, j.str("error", "Errore ${rs.code}."))
+            if (!j.optBoolean("ok")) throw ApiErrore(j.str("code", "http"), rs.code, if (j.str("code") == "unknown") SERVER_VECCHIO else j.str("error", "Errore ${rs.code}."), j)
             return j
         }
     }
@@ -80,6 +82,11 @@ class Api private constructor(private val ctx: Context) {
 
     suspend fun leggi(a: String, param: Map<String, String> = emptyMap()): JSONObject = withContext(Dispatchers.IO) { conGettone(url(a, param), null) }
 
+    /** Come [leggi], ma i parametri viaggiano nel corpo: parole cercate e nomi non finiscono nei registri del server. */
+    suspend fun chiedi(a: String, campi: Map<String, String> = emptyMap(), lenta: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
+        conGettone(url(a), modulo(*campi.toList().toTypedArray()), if (lenta) lento else client)
+    }
+
     private fun modulo(vararg campi: Pair<String, String>): RequestBody = FormBody.Builder().apply { campi.forEach { add(it.first, it.second) } }.build()
 
     /** Prima si controlla che all'indirizzo ci sia Snippet, poi si mandano codice o password. */
@@ -89,6 +96,7 @@ class Api private constructor(private val ctx: Context) {
         val a = if (campi.any { it.first == "code" }) "pair" else "login"
         val j = esegui(richiesta(url(a, base = server), modulo(*campi, "device" to dispositivo), null))
         Magazzino.di(ctx).svuotaCopia()
+        if (server != Preferenze.server) Magazzino.di(ctx).togliModifiche()   // erano di un altro diario
         Preferenze.server = server
         ricorda(j)
         Preferenze.gettone = j.str("token")

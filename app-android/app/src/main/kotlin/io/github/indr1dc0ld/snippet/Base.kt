@@ -153,6 +153,12 @@ private val GIORNO = DateTimeFormatter.ofPattern("EEEE d MMMM", IT)
 private val GIORNO_ANNO = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", IT)
 private val CORTA = DateTimeFormatter.ofPattern("d MMM yyyy", IT)
 
+private val MESE = DateTimeFormatter.ofPattern("MMMM yyyy", IT)
+fun mese(m: java.time.YearMonth): String = MESE.format(m)
+fun numero(n: Long): String = String.format(IT, "%,d", n)
+fun decimale(x: Double): String = String.format(IT, "%.1f", x)
+fun quante(n: Int): String = if (n == 1) "1 voce" else "${numero(n.toLong())} voci"
+
 fun ora(sec: Long, z: ZoneId): String = ORA.format(Instant.ofEpochSecond(sec).atZone(z))
 fun dataCorta(sec: Long, z: ZoneId): String = CORTA.format(Instant.ofEpochSecond(sec).atZone(z))
 

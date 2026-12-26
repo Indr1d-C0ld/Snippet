@@ -82,10 +82,22 @@ class Magazzino private constructor(private val ctx: Context) : SQLiteOpenHelper
     fun copia(chiave: String): Pair<JSONObject, Long>? = readableDatabase.rawQuery("SELECT dati, quando FROM copie WHERE chiave = ?", arrayOf(chiave)).use { c ->
         if (c.moveToFirst()) leggi(c.getBlob(0))?.let { it to c.getLong(1) } else null }
 
+    fun togliCopia(chiave: String) { writableDatabase.delete("copie", "chiave = ?", arrayOf(chiave)) }
+    fun togliModifiche() { writableDatabase.delete("copie", "chiave LIKE 'modifica-%'", null) }
+    fun modificheSospese(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM copie WHERE chiave LIKE 'modifica-%'", null).use { it.moveToFirst(); it.getInt(0) }
+
+    /** Le voci sul telefono che piacciono a [f], dalla piu' recente. Vanno decifrate una a una. */
+    fun quali(max: Int, f: (Voce) -> Boolean): List<Voce> = readableDatabase.rawQuery("SELECT dati FROM voci ORDER BY creata DESC, id DESC", null).use { c ->
+        buildList { while (size < max && c.moveToNext()) leggi(c.getBlob(0))?.let(::Voce)?.let { if (f(it)) add(it) } } }
+
+    /** Quando sono state scritte le voci fra due istanti, in secondi. */
+    fun istanti(da: Long, a: Long): List<Long> = readableDatabase.rawQuery("SELECT creata FROM voci WHERE creata >= ? AND creata < ?", arrayOf("$da", "$a")).use { c ->
+        buildList { while (c.moveToNext()) add(c.getLong(0)) } }
+
     private fun leggi(b: ByteArray): JSONObject? = try { JSONObject(cifra.apriTesto(b)) } catch (_: Exception) { null }
 
     fun svuotaCopia() {
-        tx { db -> db.delete("voci", null, null); db.delete("copie", null, null) }
+        tx { db -> db.delete("voci", null, null); db.delete("copie", "chiave NOT LIKE 'modifica-%'", null) }   // le modifiche non salvate restano
         writableDatabase.execSQL("VACUUM")
         cartella("allegati").listFiles()?.forEach { it.delete() }
         Preferenze.ultimaCopia = 0; Preferenze.ultimaCompleta = 0
@@ -133,6 +145,7 @@ class Magazzino private constructor(private val ctx: Context) : SQLiteOpenHelper
         coda(*Stato.entries.toTypedArray()).forEach { togli(it) }
         cartella("coda").listFiles()?.forEach { it.delete() }
         writableDatabase.delete("coda", null, null)   // anche righe non piu' leggibili
+        togliModifiche()
         svuotaCopia()
         cambi.value++
     }

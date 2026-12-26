@@ -102,10 +102,14 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
   dieci **codici di recupero**, validi una volta sola.
 - **[App Android](app-android/README.md)** (in preparazione): legge e scrive, con foto
   e vocali, anche senza rete, e si blocca con l'impronta. Registra a schermo spento,
-  parte dalla tendina o da un widget e, se si vuole, ricorda di scrivere. Un telefono si collega con
-  un codice a uso singolo e si scollega dal sito.
+  parte dalla tendina o da un widget e, se si vuole, ricorda di scrivere. Cerca per
+  parole e per significato, ha calendario, tag, persone, temi e statistiche; le voci si
+  modificano, con cronologia e cestino. Un telefono si collega con un codice a uso
+  singolo e si scollega dal sito.
 
   ![L'app Android: Oggi, il diario, una voce con due foto, la scrittura con umore e luogo](app-android/schermate/telefono.webp)
+
+  ![Nell'app: la ricerca, il calendario, le statistiche](app-android/schermate/ritrovare.webp)
 
 - **Registro degli accessi**, riusciti e falliti, tenuto un anno; dispositivi
   ricordati da disconnettere uno per uno o tutti insieme. Per cambiare passkey,
@@ -179,6 +183,7 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 | `webapp/lib.php` | configurazione, DB, **migrazioni**, sessione, "Ricordami", utenti |
 | `webapp/lib_nlp.php` | **unica** pipeline: direttive, termini, TF-IDF, tag, persone, correlazioni, temi, rendering |
 | `webapp/lib_stem.php` · `lib_ml.php` · `lib_links.php` · `lib_search.php` · `lib_export.php` | stemmer, client ML, anteprime link, motore di ricerca, esportazione |
+| `webapp/lib_browse.php` | tag, persone, temi, note, ricerche salvate e statistiche: funzioni comuni al sito e all'app |
 | `webapp/lib_history.php` | versioni, confronto fra testi, cestino |
 | `webapp/migrations.php` · `lib_repair.php` | migrazioni numerate (`PRAGMA user_version`) e riparazioni una tantum dei dati |
 | `webapp/assets/pwa.js` · `sw.js` · `session.php` | bozze, coda offline, rinnovo del token |

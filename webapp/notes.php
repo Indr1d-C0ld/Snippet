@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
+require __DIR__ . '/lib_nlp.php';
+require __DIR__ . '/lib_browse.php';
 
 function out(array $x, int $code = 200): void {
   http_response_code($code);
@@ -27,12 +29,7 @@ if ($action === 'add') {
   if (!$db->querySingle('SELECT 1 FROM entries WHERE id=' . $entry_id)) {
     out(['ok' => false, 'error' => 'voce non trovata'], 404);
   }
-  $st = $db->prepare('INSERT INTO notes(entry_id, note, author) VALUES(:e,:n,:a)');
-  $st->bindValue(':e', $entry_id, SQLITE3_INTEGER);
-  $st->bindValue(':n', $note, SQLITE3_TEXT);
-  $st->bindValue(':a', $me, SQLITE3_TEXT);
-  $st->execute();
-  out(['ok' => true, 'id' => (int)$db->lastInsertRowID()]);
+  out(['ok' => true, 'id' => note_add($db, $entry_id, $note, $me)]);
 }
 
 if ($action === 'edit') {
@@ -42,10 +39,7 @@ if ($action === 'edit') {
   if (!$db->querySingle('SELECT 1 FROM notes WHERE id=' . $id)) {
     out(['ok' => false, 'error' => 'nota non trovata'], 404);
   }
-  $st = $db->prepare("UPDATE notes SET note=:n, updated_at=datetime('now') WHERE id=:id");
-  $st->bindValue(':n', $note, SQLITE3_TEXT);
-  $st->bindValue(':id', $id, SQLITE3_INTEGER);
-  $st->execute();
+  note_edit($db, $id, $note);
   out(['ok' => true]);
 }
 

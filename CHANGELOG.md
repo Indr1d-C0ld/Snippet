@@ -5,8 +5,8 @@ serve un intervento a mano, il secondo per le novità, il terzo per le correzion
 
 ## 1.1.0 (non ancora pubblicata) — L'app Android
 
-Le prime tre tappe dell'app: l'ingresso sul server, la 0.1.0 che legge e scrive, la
-0.2.0 con quello che il browser non fa. Schema del database dalla versione 11 alla 12, con la solita copia prima di
+Le prime quattro tappe dell'app: l'ingresso sul server, la 0.1.0 che legge e scrive, la
+0.2.0 con quello che il browser non fa, la 0.3.0 che ritrova e modifica. Schema del database dalla versione 11 alla 12, con la solita copia prima di
 migrare. Il bot non cambia.
 
 ### Nuovo
@@ -17,6 +17,9 @@ migrare. Il bot non cambia.
 - App 0.2.0: registrazione a schermo spento; vocale al volo da tendina, widget e
   scorciatoie; «Condividi» da altre app; umore e luogo; promemoria e ricordi, da accendere.
   Con l'app bloccata su un telefono rimasto senza PIN, ora si spiega come riaprirla.
+- App 0.3.0: ricerca per parole e per significato, calendario, tag, persone, temi,
+  statistiche; modifica con cronologia, cestino, note, umore e luogo. Se una voce cambia
+  altrove mentre la si modifica, l'app lo dice prima di sostituirla.
 - `webapp/app.php`: API per l'app, con un gettone per ogni telefono. Il server ne
   conserva solo l'impronta.
 - In **Accesso e sicurezza**, la scheda «App Android»: un codice a uso singolo per
@@ -25,6 +28,9 @@ migrare. Il bot non cambia.
 
 ### Cambiato
 - «Disconnetti tutti gli altri» e il cambio della password scollegano anche le app.
+- Una persona non può più prendere il nome di un'altra già in elenco.
+- `webapp/lib_browse.php`: le funzioni di tag, persone, temi, note e statistiche, prima
+  dentro le pagine, ora comuni al sito e all'app.
 - Servizio ML: lo script d'installazione elenca subito i programmi che mancano,
   invece di fermarsi uno alla volta, e il README dice quali installare. Provato da
   zero su Debian 13.

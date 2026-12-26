@@ -1023,12 +1023,121 @@ class App(unittest.TestCase):
         self.assertIn((b["id"], True), [(r["id"], r["cited"]) for r in d["related"]])
         self.assertEqual(self.tel("entry", e="999999")[1]["code"], "missing")
 
+    def nuova(self, k, body, **d):
+        st, j = self.tel("save", {"client_id": k.ljust(16, "-"), "body": body, **d})
+        self.assertEqual(st, 200, j)
+        return j["entry"]
+
+    def test_diario_coi_filtri(self):
+        a = self.nuova("filtro-a", "Una frittata #filtrouno")
+        db("UPDATE entries SET created_at = '2023-11-14 22:13:20' WHERE id = ?", a["id"])
+        a["day"] = "2023-11-14"
+        b = self.nuova("filtro-b", "Un risotto #filtrouno")
+        self.tel("flag", {"e": b["slug"], "pinned": "1", "archived": "1"})
+        ids = lambda **q: [e["id"] for e in self.tel("list", q)[1]["entries"]]
+        self.assertEqual(ids(tag="filtrouno"), [a["id"]])
+        self.assertEqual(ids(tag="filtrouno", archived="all"), [b["id"], a["id"]])
+        self.assertEqual(ids(tag="filtrouno", archived="1", pinned="1"), [b["id"]])
+        self.assertEqual(ids(tag="filtrouno", photo="1"), [])
+        self.assertEqual(ids(**{"from": a["day"], "to": a["day"]}), [a["id"]])
+        self.assertEqual(self.tel("list", {"tag": "filtrouno", "archived": "all", "limit": "1"})[1]["total"], 2)
+        self.assertEqual(self.tel("list", {"to": "2026-13-01"})[1]["code"], "bad")
+        c = self.tel("calendar", {"month": a["day"][:7]})[1]
+        self.assertEqual((c["days"], c["first"] <= a["day"][:7]), ({a["day"]: 1}, True))
+        self.assertEqual(self.tel("calendar", {"month": "2026-14"})[1]["code"], "bad")
+
+    def test_cerca(self):
+        a = self.nuova("cerca-a", "Il traghetto per Procida #isole", mood="5")
+        self.nuova("cerca-b", "Procida di nuovo", mood="1")
+        j = self.tel("search", {"q": "traghetto", "mode": "parole"})[1]
+        self.assertEqual(([e["id"] for e in j["entries"]], j["total"], j["more"]), ([a["id"]], 1, False))
+        self.assertIn("\x02traghetto\x03", j["entries"][0]["snip"])
+        j = self.tel("search", {"q": "Procida umore:ottimo boh", "mode": "parole"})[1]
+        self.assertEqual((j["total"], j["filters"]), (0, "umore ottimo"))
+        self.assertEqual(self.tel("search", {"q": " "})[1]["code"], "empty")
+        s = self.tel("saved_put", {"name": "Isole", "q": "tag:isole"})[1]["saved"]
+        self.assertEqual([(x["name"], x["q"]) for x in s], [("Isole", "tag:isole")])
+        self.assertIn("tag:isole", WEB("search.php")[1])
+        self.assertEqual(self.tel("saved_put", {"name": "x" * 81, "q": "a"})[1]["code"], "refused")
+        self.assertEqual(self.tel("saved_delete", {"id": s[0]["id"]})[1]["saved"], [])
+
+    def test_modifica_e_cronologia(self):
+        e = self.nuova("modifica", "Prima stesura")
+        d = self.tel("entry", e=e["slug"])[1]
+        j = self.tel("update", {"e": e["slug"], "raw": "Seconda stesura", "base": d["entry"]["base"]})[1]
+        self.assertEqual((j["entry"]["text"], j["versions"]), ("Seconda stesura", 1))
+        st, k = self.tel("update", {"e": e["slug"], "raw": "Terza", "base": d["entry"]["base"]})
+        self.assertEqual((st, k["code"], k["raw"], k["base"]), (409, "changed", "Seconda stesura", j["entry"]["base"]))
+        self.assertEqual(self.tel("update", {"e": e["slug"], "raw": " ", "base": k["base"]})[1]["code"], "empty")
+        v = self.tel("history", {"e": e["slug"]})[1]["versions"]
+        self.assertEqual((v[0]["editor"], v[0]["diff"][0]), ("admin", ["-", "Prima"]))
+        j = self.tel("version_restore", {"e": e["slug"], "id": v[0]["id"]})[1]
+        self.assertEqual((j["entry"]["text"], j["versions"]), ("Prima stesura", 2))
+        self.assertEqual(self.tel("version_delete", {"e": e["slug"]})[1]["code"], "bad")
+        self.assertEqual(self.tel("version_delete", {"e": e["slug"], "all": "1"})[1]["deleted"], 2)
+
+    def test_azioni_sulla_voce(self):
+        e = self.nuova("azioni", "Da sistemare", place="Rifugio (46.5000, 11.5000)")["slug"]
+        j = self.tel("meta", {"e": e, "mood": "2"})[1]
+        self.assertEqual((j["entry"]["mood"], j["entry"]["place"]), (2, "Rifugio"))      # il luogo non si tocca
+        self.assertIn("46.5", j["entry"]["raw"])
+        self.assertEqual(self.tel("meta", {"e": e, "mood": "", "place": ""})[1]["entry"]["raw"], "Da sistemare")
+        j = self.tel("tag_add", {"e": e, "name": "Da Fare"})[1]
+        self.assertIn("da fare", [t["name"] for t in j["entry"]["tags"]])
+        n = self.tel("note_add", {"e": e, "note": "Un appunto"})[1]["notes"]
+        self.assertEqual(self.tel("note_edit", {"id": n[0]["id"], "note": "Corretto"})[1]["notes"][0]["text"], "Corretto")
+        self.assertEqual(self.tel("note_delete", {"id": n[0]["id"]})[1]["notes"], [])
+        self.assertEqual(self.tel("note_delete", {"id": n[0]["id"]})[1]["code"], "missing")
+        self.assertEqual(self.tel("flag", {"e": e, "pinned": "1"})[1]["entry"]["pinned"], True)
+
+    def test_cestino(self):
+        e = self.nuova("cestino", "Da buttare")["slug"]
+        t = self.tel("delete", {"e": e})[1]["trash_id"]
+        self.assertEqual(self.tel("entry", e=e)[1]["code"], "missing")
+        x = [i for i in self.tel("trash")[1]["items"] if i["id"] == t][0]
+        self.assertEqual((x["label"], x["left"]), ("Da buttare", 30))
+        self.assertEqual(self.tel("trash_restore", {"id": t})[1]["slug"], e)
+        self.assertEqual(self.tel("trash_restore", {"id": t})[1]["code"], "refused")
+        t = self.tel("delete", {"e": e})[1]["trash_id"]
+        self.assertEqual(self.tel("trash_delete", {"id": t})[0], 200)
+        self.assertEqual(self.tel("trash_delete", {"id": t})[1]["code"], "missing")
+
+    def test_tag_persone_temi_e_numeri(self):
+        a = self.nuova("etichette", "Con Ermenegilda al cinema #cinemma #sera")
+        T = lambda: {t["name"]: t for t in self.tel("tags")[1]["tags"]}
+        r = self.tel("tag_rename", {"id": T()["cinemma"]["id"], "name": "cinema"})[1]
+        self.assertEqual((r["name"], r["merged"], r["n"]), ("cinema", False, 1))
+        self.assertIn("#cinema", self.tel("entry", e=a["slug"])[1]["entry"]["raw"])
+        self.assertIn("sera", [x["name"] for x in self.tel("tag", {"name": "cinema"})[1]["with"]])
+        self.assertEqual(self.tel("tag_merge", {"from": T()["sera"]["id"], "into": T()["cinema"]["id"]})[0], 200)
+        self.assertEqual(self.tel("tag_delete", {"id": T()["cinema"]["id"]})[0], 200)
+        self.assertEqual(self.tel("tag", {"name": "cinema"})[1]["code"], "missing")
+        i = self.tel("person_add", {"name": "Ermenegilda"})[1]["id"]
+        self.assertEqual([x["id"] for x in self.tel("list", {"person": i})[1]["entries"]], [a["id"]])
+        self.assertEqual([p["id"] for p in self.tel("entry", e=a["slug"])[1]["people"]], [i])
+        self.tel("person_update", {"id": i, "name": "Ermenegilda", "aliases": "Gilda, ", "note": "zia"})
+        p = self.tel("person", {"id": i})[1]
+        self.assertEqual((p["aliases"], p["note"]), ("Gilda", "zia"))
+        self.assertIn(i, [p["id"] for p in self.tel("people")[1]["people"]])
+        self.tel("person_delete", {"id": i})
+        self.assertEqual(self.tel("person", {"id": i})[1]["code"], "missing")
+        self.assertIsInstance(self.tel("themes")[1]["themes"], list)
+        s = self.tel("stats")[1]
+        self.assertEqual(s["entries"], db("SELECT COUNT(*) FROM entries WHERE archived = 0")[0][0])
+        self.assertEqual((len(s["months"]), len(s["hours"]), len(s["hours"][0]), len(s["moods"])), (12, 7, 24, 5))
+
+    def test_le_scritture_vogliono_post_e_intestazione(self):
+        for a in ("update", "delete", "trash_delete", "tag_delete", "person_delete", "version_delete", "saved_put"):
+            self.assertEqual(self.tel(a, e="1", id="1")[0], 405, a)
+        h = {"Authorization": "Bearer " + self.tel.token}
+        self.assertEqual(Browser()("app.php?a=search", {"q": "x"}, h)[0], 403)
+
     def test_leggere_non_scrive(self):
         self.tel("today")
         v = db("PRAGMA data_version")
         with contextlib.closing(sqlite3.connect(TMP / "t.db")) as c:
             v = c.execute("PRAGMA data_version").fetchone()
-            for a in ("me", "today", "list", "places"):
+            for a in ("me", "today", "list", "places", "tags", "people", "themes", "stats", "trash", "saved"):
                 self.tel(a)
             self.assertEqual(c.execute("PRAGMA data_version").fetchone(), v)
 

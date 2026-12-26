@@ -131,4 +131,38 @@ class BaseTest {
         val v = d.copy(umore = 2, luogo = "Casa (45.4642, 9.1900)")
         assertEquals("Umore: giù", senzaTesto(v)); assertEquals("Luogo: Casa", senzaTesto(v.copy(umore = 0)))
     }
+
+    @Test fun cercareSulTelefono() {
+        assertEquals(listOf("caffe", "l", "alba") to false, paroleCercate("caffè l'alba"))
+        assertEquals(listOf("mare") to true, paroleCercate("tag:lavoro mare persona:\"Mario Rossi\" da:2026"))
+        assertEquals(listOf("alle", "ore", "da") to false, paroleCercate("alle ore: da"))
+        val v = "Perché\nUn CAFFÈ al porto\n\nmare"
+        assertTrue(contiene(v, listOf("caffe", "perche", "mare")))
+        assertFalse(contiene(v, listOf("caffe", "lago")))
+        assertFalse(contiene(v, emptyList()))
+    }
+
+    @Test fun trattiTrovati() {
+        assertEquals(listOf("il " to false, "mare" to true, " calmo" to false), tratti("il \u0002mare\u0003 calmo"))
+        assertEquals(listOf("mare" to true), tratti("\u0002mare"))
+        assertEquals("persona:\"Mario Rossi\"", filtro("persona", "Mario Rossi"))
+        assertEquals("luogo:casa", filtro("luogo", "casa"))
+    }
+
+    @Test fun filtriSulTelefono() {
+        val v = { f: Map<String, String> -> passa(f, "2026-12-24", listOf("mare")) }
+        assertTrue(v(mapOf("from" to "2026-12-24", "to" to "2026-12-24")))
+        assertFalse(v(mapOf("to" to "2026-12-23")))
+        assertTrue(v(mapOf("tag" to "mare", "archived" to "all")))
+        assertFalse(v(mapOf("photo" to "1")))
+        assertFalse(passa(emptyMap(), "2026-12-24", emptyList(), archiviata = true))
+        assertFalse(filtriLocali(mapOf("person" to "3")))
+    }
+
+    @Test fun periodiVicini() {
+        assertEquals(mapOf("from" to "2027-01-01", "to" to "2027-01-01"), periodoVicino(mapOf("from" to "2026-12-31", "to" to "2026-12-31"), 1))
+        assertEquals(mapOf("from" to "2028-02-01", "to" to "2028-02-29"), periodoVicino(mapOf("from" to "2028-03-01", "to" to "2028-03-31"), -1))
+        assertNull(periodoVicino(mapOf("from" to "2026-12-01", "to" to "2026-12-30"), 1))
+        assertNull(periodoVicino(mapOf("tag" to "mare"), 1))
+    }
 }

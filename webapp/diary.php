@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/lib_nlp.php';
+require __DIR__ . '/lib_browse.php';
 require __DIR__ . '/nav.php';
 require __DIR__ . '/lib_view.php';
 require_login();
@@ -22,12 +23,6 @@ $day = (string)($_GET['day'] ?? '');
 $has_day = $is_day($day);
 if (!$has_day) $day = $today;
 $tag = nlp_tag_normalize((string)($_GET['tag'] ?? ''));
-const FILTERS = [   // parametro => [nome, icona, condizione SQL]
-  'pinned'   => ['Fissate',      'spillo',   'e.pinned = 1'],
-  'photo'    => ['Con foto',     'foto',     "EXISTS (SELECT 1 FROM attachments a WHERE a.entry_id = e.id AND a.kind = 'photo')"],
-  'audio'    => ['Con audio',    'voce',     "EXISTS (SELECT 1 FROM attachments a WHERE a.entry_id = e.id AND a.kind IN ('voice', 'audio'))"],
-  'archived' => ['Archiviate',   'archivio', 'e.archived = 1'],
-];
 $on = array_values(array_filter(array_keys(FILTERS), static fn($k) => ($_GET[$k] ?? '') === '1'));
 $page = (isset($_GET['page']) && ctype_digit((string)$_GET['page'])) ? max(1, (int)$_GET['page']) : 1;
 $per = 20;

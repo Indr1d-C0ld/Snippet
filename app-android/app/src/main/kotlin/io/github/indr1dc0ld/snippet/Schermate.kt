@@ -152,7 +152,7 @@ fun SchermataOggi(vm: Modello) {
     InCima(vm, stato)
     LaunchedEffect(Unit) { if (o == null && !l.carica) vm.leggiOggi() }
     Column {
-        Testata(giorno("$oggi", oggi.plusDays(9)).replaceFirstChar { it.uppercase() }.substringBeforeLast(" ${oggi.year}"))
+        Testata(giorno("$oggi", oggi.plusDays(9)).replaceFirstChar { it.uppercase() }.substringBeforeLast(" ${oggi.year}")) { Tocco("cerca", "Cerca") { vm.apri(Schermata.Cerca()) } }
         Fascia(l, o != null) { vm.leggiOggi() }
         Tirabile(l.carica, { vm.leggiOggi(); vm.spedisci() }) {
             LazyColumn(Modifier.fillMaxSize(), stato, PaddingValues(bottom = 24.dp)) {
@@ -245,7 +245,7 @@ fun SchermataDiario(vm: Modello) {
     val fondo by remember { derivedStateOf { (stato.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= stato.layoutInfo.totalItemsCount - 6 } }
     LaunchedEffect(fondo, vm.voci.size) { if (fondo && vm.altre && l.errore == null) vm.leggiDiario(true) }
     Column {
-        Testata("Diario")
+        Testata("Diario") { Tocco("oggi", "Calendario e filtri") { vm.apri(Schermata.Calendario) }; Tocco("cerca", "Cerca") { vm.apri(Schermata.Cerca()) } }
         Fascia(l, vm.voci.isNotEmpty()) { vm.leggiDiario() }
         Tirabile(l.carica, { vm.leggiDiario() }) {
             LazyColumn(Modifier.fillMaxSize(), stato, PaddingValues(bottom = 24.dp)) {
@@ -276,12 +276,16 @@ fun SchermataVoce(vm: Modello) {
     val oggi = LocalDate.now(Preferenze.fuso); val z = Preferenze.fuso
     val uri = LocalUriHandler.current
     Column {
-        Testata("", if (p != null) "${giorno(p.voce.giorno, oggi)}, ${ora(p.voce.creata, z)}".replaceFirstChar { it.uppercase() } else null, { vm.indietro() })
+        Testata("", if (p != null) "${giorno(p.voce.giorno, oggi)}, ${ora(p.voce.creata, z)}".replaceFirstChar { it.uppercase() } else null, { vm.indietro() }) { if (p != null) Comandi(vm, p) }
         Fascia(l, p != null) { p?.let { vm.leggiVoce(it.voce.slug) } }
         if (p == null) { if (l.carica) Attesa() else Vuoto("La voce non si apre", l.errore ?: "", "Indietro") { vm.indietro() }; return@Column }
         val v = p.voce
         Tirabile(l.carica, { vm.leggiVoce(v.slug) }) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding(), Arrangement.spacedBy(14.dp)) {
+                if (vm.sospesa && p.base.isNotEmpty()) Foglio {
+                    Text("Hai una modifica non salvata, solo su questo telefono.")
+                    Spacer(Modifier.height(8.dp)); Tasto("Riprendi la modifica", icona = "scrivi") { vm.apri(Schermata.Modifica(v.slug, p.grezzo, p.base)) }
+                }
                 if (v.titolo.isNotEmpty()) Text(v.titolo, Modifier.semantics { heading() }, style = MaterialTheme.typography.displaySmall)
                 Corpo(v.testo) { vm.apri(Schermata.Leggi(it)) }
                 val foto = v.allegati.filter { it.foto }
@@ -291,13 +295,15 @@ fun SchermataVoce(vm: Modello) {
                 if (v.allegati.any { it.trascrizione == "pending" }) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Da trascrivere", Modifier.weight(1f), color = t.tenue); Tasto("Trascrivi") { vm.trascrivi(v) }
                 }
-                Sotto(v, true)
+                Sotto(v, true) { vm.apri(elencoTag(it)) }
+                if (p.persone.isNotEmpty() || p.tema != null) Vicini(p.persone.map { (id, n) -> Triple("persone", n) { vm.apri(elencoPersona(id, n)) } } +
+                    listOfNotNull(p.tema?.let { (id, n) -> Triple("temi", n) { vm.apri(elencoTema(id, n)) } }))
                 if (v.fissata || v.archiviata || v.aggiornata > v.creata + 60) Text(listOfNotNull("Fissata".takeIf { v.fissata }, "Archiviata".takeIf { v.archiviata },
                     "Modificata il ${dataCorta(v.aggiornata, z)}".takeIf { v.aggiornata > v.creata + 60 }).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = t.tenue)
                 if (p.note.isNotEmpty()) {
                     HorizontalDivider(color = t.riga)
                     Text("Note", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-                    p.note.forEach { n -> Column { Text(dataCorta(n.creata, z), style = MaterialTheme.typography.labelMedium, color = t.tenue); Corpo(n.testo) { vm.apri(Schermata.Leggi(it)) } } }
+                    p.note.forEach { n -> UnaNota(vm, p, n) }
                 }
                 if (p.legami.isNotEmpty()) {
                     HorizontalDivider(color = t.riga)
@@ -307,7 +313,7 @@ fun SchermataVoce(vm: Modello) {
                         Text(giorno(x.giorno, oggi) + if (x.citata) " · collegata" else "", style = MaterialTheme.typography.bodySmall, color = t.tenue)
                     } }
                 }
-                TextButton({ try { uri.openUri("${Preferenze.server}/entry.php?e=${android.net.Uri.encode(v.slug)}") } catch (_: Exception) { } }) { Text("Modifica sul sito", color = t.link) }
+                TextButton({ try { uri.openUri("${Preferenze.server}/entry.php?e=${android.net.Uri.encode(v.slug)}") } catch (_: Exception) { } }) { Text(if (p.base.isEmpty() && l.copia == null) "Modifica sul sito" else "Apri sul sito", color = t.link) }
                 Spacer(Modifier.height(24.dp))
             }
         }
@@ -325,6 +331,9 @@ fun SchermataAltro(vm: Modello) {
     Column {
       Testata("Altro")
       Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        listOf(Triple("cerca", "Cerca", Schermata.Cerca()), Triple("oggi", "Calendario e filtri", Schermata.Calendario), Triple("tag", "Tag", Schermata.Etichette), Triple("persone", "Persone", Schermata.Persone),
+            Triple("temi", "Temi", Schermata.Temi), Triple("statistiche", "Statistiche", Schermata.Statistiche), Triple("cestino", "Cestino", Schermata.Cestino))
+            .forEach { (i, n, s) -> Porta(i, n) { vm.apri(s) } }
         Titoletto("Aspetto", "aspetto")
         listOf("auto" to "Come il telefono", "chiaro" to "Chiaro", "scuro" to "Scuro").forEach { (k, n) -> Scelta(n, null, Preferenze.tema == k) { Preferenze.tema(k) } }
         SceltaBlocco(vm)
@@ -337,19 +346,23 @@ fun SchermataAltro(vm: Modello) {
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
         SceltaAvvisi(vm)
         Dintorni()
+        Titoletto("Sul sito", "diario")
+        listOf(Triple("mappa", "Mappa delle correlazioni", "map.php"), Triple("importa", "Importa", "import.php"), Triple("esporta", "Esporta", "export.php"))
+            .forEach { (i, n, p) -> Porta(i, n) { try { uri.openUri("${Preferenze.server}/$p") } catch (_: Exception) { } } }
         Titoletto("Collegamento", "profilo")
         Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
             Text("${Preferenze.utente} su ${Preferenze.server.substringAfter("://")}")
             Text("Questo telefono: ${Preferenze.dispositivo}", style = MaterialTheme.typography.bodySmall, color = t.tenue)
             Tasto("Apri il sito", Modifier.fillMaxWidth(), "diario") { try { uri.openUri(Preferenze.server + "/") } catch (_: Exception) { } }
             Tasto("Scollega il telefono", Modifier.fillMaxWidth(), "esci") { scollega = true }
-            Text("Ricerca, calendario, tag, persone, modifica e cestino per ora sono sul sito.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = t.tenue)
             Text("Snippet per Android ${BuildConfig.VERSION_NAME} · licenza GPL-3.0", Modifier.padding(bottom = 24.dp), style = MaterialTheme.typography.bodySmall, color = t.tenue)
         }
       }
     }
     val n = vm.attesa.size + if (vm.bozza.vuota) 0 else 1
+    val sospese by produceState(0, scollega) { if (scollega) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.magazzino.modificheSospese() } }
     if (scollega) Conferma("Scollegare il telefono?",
         (when (n) { 0 -> ""; 1 -> "Una voce non è ancora arrivata al diario e verrà eliminata: se ti serve, annulla e aspetta che parta. "; else -> "$n voci non sono ancora arrivate al diario e verranno eliminate: se ti servono, annulla e aspetta che partano. " }) +
-            "Dal telefono si cancella tutto. Il diario sul sito non cambia.", if (n > 0) "Elimina e scollega" else "Scollega", { scollega = false }) { vm.scollega() }
+            (when (sospese) { 0 -> ""; 1 -> "Si perde anche una modifica non salvata. "; else -> "Si perdono anche $sospese modifiche non salvate. " }) +
+            "Dal telefono si cancella tutto. Il diario sul sito non cambia.", if (n + sospese > 0) "Elimina e scollega" else "Scollega", { scollega = false }) { vm.scollega() }
 }

@@ -27,8 +27,21 @@ import java.util.UUID
 enum class Scheda(val nome: String, val icona: String) { OGGI("Oggi", "oggi"), DIARIO("Diario", "diario"), SCRIVI("Scrivi", "scrivi"), ALTRO("Altro", "altro") }
 
 sealed interface Schermata {
+    /** Per ritrovare lo scorrimento. Senza nomi ne' testi: finisce fuori dall'app, nello stato salvato da Android. */
+    val chiave: String get() = "${this::class.simpleName}-${hashCode()}"
     data class Leggi(val slug: String) : Schermata
     data class Foto(val allegato: Allegato) : Schermata
+    data class Cerca(val testo: String = "") : Schermata
+    data object Calendario : Schermata
+    data object Etichette : Schermata
+    data object Persone : Schermata
+    data object Temi : Schermata
+    data object Statistiche : Schermata
+    data object Cestino : Schermata
+    /** Voci con dei filtri, quelli dell'azione «list». */
+    data class Elenco(val titolo: String, val filtri: Map<String, String>) : Schermata
+    data class Modifica(val slug: String, val grezzo: String, val base: String) : Schermata
+    data class Cronologia(val slug: String) : Schermata
 }
 
 /** Una lettura: quella in corso, l'esito, e da quando e' la copia se il server non risponde. */
@@ -59,7 +72,7 @@ class Modello(app: Application) : AndroidViewModel(app) {
             launch { magazzino.cambi.collect { ricarica() } }
             launch { Vocale.pronte.drop(1).collect { ripesca(false) } }
             // arrivata al diario, da qui o dall'invio in sottofondo
-            Coda.arrivi.drop(1).collect { postiLetti = false; leggiOggi(); if (voci.isNotEmpty()) leggiDiario(sopra = true) }
+            Coda.arrivi.drop(1).collect { postiLetti = false; versione++; leggiOggi(); if (voci.isNotEmpty()) leggiDiario(sopra = true) }
         }
     }
 
@@ -68,9 +81,21 @@ class Modello(app: Application) : AndroidViewModel(app) {
     /** Cresce quando una scheda deve tornare in cima: toccata di nuovo, o dopo un salvataggio. */
     var inCima by mutableIntStateOf(0); private set
 
-    fun vai(s: Scheda) { if (scheda == s && pila.isEmpty()) inCima++; pila.clear(); scheda = s; if (s == Scheda.OGGI) leggiOggi(); if (s == Scheda.DIARIO && voci.isEmpty()) leggiDiario() }
+    fun vai(s: Scheda) { if (scheda == s && pila.isEmpty()) inCima++; pila.clear(); lascia(); scheda = s; if (s == Scheda.OGGI) leggiOggi(); if (s == Scheda.DIARIO && voci.isEmpty()) leggiDiario() }
     fun apri(s: Schermata) { if (pila.lastOrNull() != s) pila.add(s); if (s is Schermata.Leggi) leggiVoce(s.slug) }
-    fun indietro() { if (pila.isNotEmpty()) { pila.removeAt(pila.lastIndex); (pila.lastOrNull() as? Schermata.Leggi)?.let { leggiVoce(it.slug) } } else vai(Scheda.OGGI) }
+    /** Un giorno al posto di un altro: tornando indietro non si ripassano tutti. */
+    fun sostituisci(s: Schermata) { if (pila.isNotEmpty()) pila.removeAt(pila.lastIndex); pila.add(s); lascia() }
+
+    /** Lo stato delle schermate aperte: resta girando il telefono e andando avanti e indietro. */
+    private val stati = HashMap<Schermata, Any>()
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> stato(s: Schermata, crea: () -> T): T = stati.getOrPut(s, crea) as T
+    private fun lascia() { val vive = pila.toSet(); stati.filterKeys { it !in vive }.values.forEach { (it as? Modifica)?.fissa() }; stati.keys.retainAll(vive) }
+
+    /** Cresce a ogni modifica del diario: chi e' aperto si rilegge. */
+    var versione by mutableIntStateOf(0); private set
+
+    fun indietro() { if (pila.isNotEmpty()) { pila.removeAt(pila.lastIndex); lascia(); (pila.lastOrNull() as? Schermata.Leggi)?.let { leggiVoce(it.slug) } } else vai(Scheda.OGGI) }
 
     /* ------------------------------------------------------------ blocco */
 
@@ -135,7 +160,7 @@ class Modello(app: Application) : AndroidViewModel(app) {
 
     fun comincia() { Preferenze.avviato = true; avviato = true; risveglio(); if (attesa.isNotEmpty()) Postino.invia(ctx) }
 
-    private fun azzera() { oggi = Lettura(); voci = emptyList(); dopo = null; diario = Lettura(); voce = Lettura(); pila.clear(); scheda = Scheda.OGGI; ultimoOggi = 0; figure.evictAll() }
+    private fun azzera() { oggi = Lettura(); voci = emptyList(); dopo = null; diario = Lettura(); voce = Lettura(); pila.clear(); stati.clear(); versione++; scheda = Scheda.OGGI; ultimoOggi = 0; figure.evictAll() }
 
     fun scollega() = viewModelScope.launch {
         bozzaInCorso?.cancelAndJoin()
@@ -225,7 +250,10 @@ class Modello(app: Application) : AndroidViewModel(app) {
     var voce by mutableStateOf(Lettura<VocePiena>()); private set
     private var leggendo: Job? = null
 
+    /** C'e' una modifica cominciata e non ancora salvata, per la voce aperta. */
+    var sospesa by mutableStateOf(false); private set
     fun leggiVoce(slug: String) {
+        viewModelScope.launch { sospesa = withContext(Dispatchers.IO) { magazzino.copia(Modifica.chiave(slug)) != null } }
         leggendo?.cancel()
         val stessa = voce.dati?.voce?.slug == slug
         voce = Lettura(if (stessa) voce.dati else null, null, null, true)
@@ -246,6 +274,56 @@ class Modello(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** Un'azione del server e' in corso: i comandi aspettano. */
+    var occupato by mutableStateOf(false); private set
+
+    /** Un'azione che cambia il diario. [detto]: che cosa dire se riesce. [rileggi]: se tocca anche le altre pagine. */
+    fun cambia(azione: String, campi: Map<String, String>, detto: String? = null, rileggi: Boolean = true, dopo: (org.json.JSONObject) -> Unit = {}) {
+        if (occupato) return
+        occupato = true
+        viewModelScope.launch {
+            try {
+                val j = api.chiedi(azione, campi, lenta = true)
+                if (rileggi) { versione++; leggiOggi() }
+                dopo(j)
+                if (detto != null) avvisa(detto)
+            } catch (e: ApiErrore) { avvisa(e.message ?: "Non riuscito") } finally { occupato = false }
+        }
+    }
+
+    /** Un'azione sulla voce aperta: il server risponde con la voce com'e' adesso. */
+    fun sullaVoce(azione: String, detto: String?, vararg campi: Pair<String, String>) {
+        val slug = voce.dati?.voce?.slug ?: return
+        cambia(azione, mapOf("e" to slug) + campi, detto) { arrivata(it) }
+    }
+
+    private fun arrivata(j: org.json.JSONObject) {
+        val v = VocePiena(j)
+        if ((pila.lastOrNull() as? Schermata.Leggi)?.slug == v.voce.slug || voce.dati?.voce?.slug == v.voce.slug) { leggendo?.cancel(); voce = Lettura(v) }
+        val sotto = voci.lastOrNull()
+        voci = if (!v.voce.archiviata && sotto != null && v.voce.creata >= sotto.creata && voci.none { it.id == v.voce.id }) emptyList()   // e' tornata: si rilegge
+            else if (v.voce.archiviata) voci.filter { it.id != v.voce.id } else voci.map { if (it.id == v.voce.id) v.voce else it }
+        if (Preferenze.copia != Copia.NO) viewModelScope.launch(Dispatchers.IO) { magazzino.metti(v.voce, true); magazzino.copia("voce-${v.voce.slug}", j) }
+        postiLetti = false
+    }
+
+    fun modificata(j: org.json.JSONObject, m: Modifica) {
+        versione++; arrivata(j); leggiOggi(); sospesa = false
+        val s = pila.lastOrNull()
+        if (s is Schermata.Modifica && s.slug == m.slug) { pila.removeAt(pila.lastIndex); lascia() }
+        avvisa("Voce aggiornata")
+    }
+
+    fun elimina(v: Voce) = cambia("delete", mapOf("e" to v.slug), "Nel cestino: la ripristini da «Altro»") {
+        voci = voci.filter { x -> x.id != v.id }
+        pila.removeAll { s -> (s as? Schermata.Leggi)?.slug == v.slug }; lascia()
+        (pila.lastOrNull() as? Schermata.Leggi)?.let { s -> leggiVoce(s.slug) }
+        viewModelScope.launch(Dispatchers.IO) { magazzino.togliVoce(v.slug); magazzino.togliCopia(Modifica.chiave(v.slug)) }
+    }
+
+    /** Riportata dal cestino: il diario si rilegge dall'inizio. */
+    fun rileggiDiario() { voci = emptyList(); leggiDiario() }
 
     fun trascrivi(v: Voce) { Postino.trascrivi(ctx, v.slug); avvisa("Trascrizione chiesta: tira giù la pagina fra poco per vederla") }
 
@@ -346,7 +424,7 @@ class Modello(app: Application) : AndroidViewModel(app) {
         }
     }
     /** Subito: l'app sta uscendo di scena. */
-    fun fissa() { bozzaInCorso?.cancel(); val b = bozza; if (!b.vuota || b.titolo.isNotBlank()) magazzino.salva(b) }
+    fun fissa() { stati.values.filterIsInstance<Modifica>().forEach { it.fissa() }; bozzaInCorso?.cancel(); val b = bozza; if (!b.vuota || b.titolo.isNotBlank()) magazzino.salva(b) }
 
     fun rispondi(domanda: String) { if (bozza.titolo.isBlank() && bozza.vuota) scrivi(titolo = domanda) else avvisa("Hai già una bozza: salvala, poi rispondi."); vai(Scheda.SCRIVI) }
 

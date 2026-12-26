@@ -170,11 +170,21 @@ private fun Impalcatura(vm: Modello) {
             }
             Column(Modifier.weight(1f)) {
                 Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
-                    val chiave = cima?.toString()?.takeIf { cima is Schermata.Leggi } ?: if (cima != null) "foto" else "scheda-${vm.scheda}"
+                    val chiave = if (cima is Schermata.Foto) "foto" else cima?.chiave ?: "scheda-${vm.scheda}"
                     Box(Modifier.widthIn(max = 780.dp).fillMaxSize()) { stati.SaveableStateProvider(chiave) {
                         when (cima) {
                             is Schermata.Leggi -> SchermataVoce(vm)
                             is Schermata.Foto -> SchermataFoto(vm, cima.allegato)
+                            is Schermata.Cerca -> SchermataCerca(vm, cima)
+                            is Schermata.Calendario -> SchermataCalendario(vm)
+                            is Schermata.Etichette -> SchermataTag(vm)
+                            is Schermata.Persone -> SchermataPersone(vm)
+                            is Schermata.Temi -> SchermataTemi(vm)
+                            is Schermata.Statistiche -> SchermataStatistiche(vm)
+                            is Schermata.Cestino -> SchermataCestino(vm)
+                            is Schermata.Elenco -> SchermataElenco(vm, cima)
+                            is Schermata.Modifica -> SchermataModifica(vm, cima)
+                            is Schermata.Cronologia -> SchermataCronologia(vm, cima)
                             null -> when (vm.scheda) {
                                 Scheda.OGGI -> SchermataOggi(vm)
                                 Scheda.DIARIO -> SchermataDiario(vm)

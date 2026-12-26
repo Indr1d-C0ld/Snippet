@@ -3,14 +3,20 @@
 App nativa per il proprio [Snippet](../README.md): si scrive, si allegano foto e
 vocali e si rilegge il diario, anche quando manca la rete.
 
-**In preparazione (0.2.0), circa 4 MB.** Si legge, si scrive e si registra. Ricerca, calendario, tag,
-modifica e cestino sono sul sito. Serve Snippet 1.1.0 o successivo sul server.
+**In preparazione (0.3.0), circa 4 MB.** Si legge, si scrive, si registra, si cerca e si
+modifica. Serve Snippet 1.1.0 o successivo sul server.
+
+Restano sul sito la mappa delle correlazioni, l'importazione e l'esportazione (in «Altro»
+c'è il collegamento), gli allegati da aggiungere o togliere a una voce già scritta e le
+parole da escludere dai tag.
 
 Kotlin e Jetpack Compose, Android 9 o successivo. Nessun servizio esterno: l'app
 parla soltanto con l'indirizzo che le si dà, in HTTPS. Niente Firebase, niente
 statistiche, niente pubblicità.
 
 ![Oggi, il diario, una voce, la scrittura](schermate/telefono.webp)
+
+![La ricerca, il calendario, le statistiche](schermate/ritrovare.webp)
 
 ![Umore e luogo, il vocale al volo, gli avvisi](schermate/fuori.webp)
 
@@ -22,6 +28,17 @@ statistiche, niente pubblicità.
 - **Oggi**: ciò che si è scritto, la domanda del giorno, i ricordi, le voci fissate.
 - **Diario** da scorrere, con testo e foto. Dentro una voce: audio e video, documenti,
   note e voci vicine.
+- **Cerca** per parole, per significato o in entrambi i modi, con gli stessi filtri del
+  sito (`tag:`, `persona:`, `da:`, `umore:`…) e le stesse ricerche salvate.
+- **Calendario** con i giorni in cui si è scritto; da lì si leggono un giorno, un mese, le
+  voci fissate, archiviate, con foto o con audio.
+- **Tag, persone, temi**: le voci di ognuno e con che cosa compaiono. Un tag si rinomina,
+  si unisce a uno simile o si elimina; una persona si aggiunge, si corregge o si toglie.
+- **Modifica** di una voce, e poi umore, luogo, tag, note, fissare, archiviare, eliminare.
+  Il testo in corso resta sul telefono finché non si salva. Se intanto la voce è cambiata
+  altrove, l'app mostra le due versioni e niente va perso.
+- **Cronologia** con le differenze e il ripristino; **cestino** di 30 giorni.
+- **Statistiche**: l'anno giorno per giorno, i mesi, l'umore, i luoghi, le ore, le parole.
 - **Scrivi**: titolo se si vuole, testo, vocali, scatti, foto e file, umore e luogo. La
   bozza si salva mentre si scrive e resta anche se l'app si chiude.
 - **Vocale a schermo spento.** La registrazione va avanti con lo schermo spento o con
@@ -38,7 +55,8 @@ statistiche, niente pubblicità.
   Ha la data di quando la si è salvata, e un invio ripetuto non crea doppioni. Se il
   server la rifiuta, l'app dice perché e permette di correggerla.
 - **Leggere senza rete**, se lo si accende: gli ultimi 90 giorni più le voci aperte,
-  oppure tutto il diario.
+  oppure tutto il diario. Funzionano anche calendario, tag e ricerca per parole, sulle voci
+  che sono sul telefono. Per modificare serve la rete.
 - **Blocco** con impronta, volto o PIN del telefono.
 - Tema chiaro, scuro o come il telefono, con i colori e le icone del sito.
 
@@ -49,7 +67,7 @@ fotocamera, posizione compresa. Con «File» tutto passa com'è.
 
 | | |
 |---|---|
-| Voci non ancora inviate e bozza | cifrate, finché non arrivano al diario |
+| Voci non ancora inviate, bozza e modifiche non salvate | cifrate, finché non arrivano al diario |
 | Copia del diario | solo se la si accende; cifrata, con gli allegati aperti (al massimo 400 MB) |
 | Gettone del dispositivo | cifrato; la password non si conserva |
 
@@ -116,8 +134,9 @@ nell'app: `python3 strumenti/icone.py`.
 | `Vocale.kt` | registrazione, vocale al volo, tendina |
 | `Avvisi.kt` | notifiche, promemoria, widget |
 | `Dintorni.kt` | posizione |
+| `Ritrova.kt` | ricerca, elenchi con filtri, modifica |
 | `Modello.kt` | stato dell'app |
 | `Testo.kt` | il Markdown leggero, con le regole del sito |
-| `Schermate.kt` · `Scrivi.kt` · `Media.kt` · `Ui.kt` · `Tema.kt` | interfaccia |
+| `Schermate.kt` · `Ritrovare.kt` · `Numeri.kt` · `Scrivi.kt` · `Media.kt` · `Ui.kt` · `Tema.kt` | interfaccia |
 
 Licenza GPL-3.0, come il resto di Snippet.

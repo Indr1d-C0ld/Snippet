@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/lib_nlp.php';
+require __DIR__ . '/lib_browse.php';
 require __DIR__ . '/nav.php';
 require_login();
 
@@ -36,22 +37,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       flash_set('ok', "$n nomi scartati.");
     } elseif ($action === 'update') {
       $id = (int)($_POST['id'] ?? 0);
-      if ($name === '') throw new RuntimeException('Il nome non puo\' essere vuoto.');
-      $aliases = implode(', ', array_filter(array_map('trim', explode(',', (string)($_POST['aliases'] ?? '')))));
-      $st = $db->prepare('UPDATE persons SET name=:n, aliases=:a, note=:o WHERE id=:i');
-      $st->bindValue(':n', $name, SQLITE3_TEXT);
-      $st->bindValue(':a', $aliases, SQLITE3_TEXT);
-      $st->bindValue(':o', trim((string)($_POST['note'] ?? '')) ?: null, SQLITE3_TEXT);
-      $st->bindValue(':i', $id, SQLITE3_INTEGER);
-      $st->execute();
+      person_update($db, $id, $name, (string)($_POST['aliases'] ?? ''), (string)($_POST['note'] ?? ''));
       $reindex = true;
       flash_set('ok', 'Persona aggiornata.');
       $back = 'people.php?id=' . $id;
     } elseif ($action === 'delete') {
-      $id = (int)($_POST['id'] ?? 0);
-      $n = (string)$db->querySingle('SELECT name FROM persons WHERE id=' . $id);
-      $db->exec('DELETE FROM persons WHERE id=' . $id);
-      if ($n !== '') person_ignore($db, $n);
+      $n = person_remove($db, (int)($_POST['id'] ?? 0));
       $reindex = true;
       flash_set('ok', '«' . $n . '» rimosso dalle persone (le voci restano).');
     }
@@ -83,17 +74,7 @@ if ($pid > 0) {
                    FROM entry_persons ep JOIN entries e ON e.id = ep.entry_id
                    WHERE ep.person_id = $pid ORDER BY e.created_at DESC");
   while ($r && ($x = $r->fetchArray(SQLITE3_ASSOC))) $entries[] = $x;
-  $with = [];
-  $r = $db->query("SELECT p2.id, p2.name, COUNT(*) c FROM entry_persons a
-                   JOIN entry_persons b ON b.entry_id = a.entry_id AND b.person_id <> a.person_id
-                   JOIN persons p2 ON p2.id = b.person_id
-                   WHERE a.person_id = $pid GROUP BY p2.id ORDER BY c DESC LIMIT 10");
-  while ($r && ($x = $r->fetchArray(SQLITE3_ASSOC))) $with[] = $x;
-  $tags = [];
-  $r = $db->query("SELECT t.name, COUNT(*) c FROM entry_persons ep
-                   JOIN entry_tags et ON et.entry_id = ep.entry_id JOIN tags t ON t.id = et.tag_id
-                   WHERE ep.person_id = $pid GROUP BY t.id ORDER BY c DESC, t.name LIMIT 15");
-  while ($r && ($x = $r->fetchArray(SQLITE3_ASSOC))) $tags[] = $x;
+  ['with' => $with, 'tags' => $tags] = person_detail($db, $pid);
 
   people_head($site, (string)$p['name']);
   ?>
@@ -175,27 +156,8 @@ if ($pid > 0) {
 }
 
 /* ===================== elenco ===================== */
-$people = [];
-$r = $db->query("SELECT p.id, p.name, p.aliases, COUNT(ep.entry_id) n, MAX(e.created_at) last
-                 FROM persons p LEFT JOIN entry_persons ep ON ep.person_id = p.id
-                 LEFT JOIN entries e ON e.id = ep.entry_id
-                 GROUP BY p.id ORDER BY n DESC, p.name COLLATE NOCASE");
-while ($r && ($x = $r->fetchArray(SQLITE3_ASSOC))) $people[] = $x;
-
-// candidati su tutto il diario: prima le persone probabili, poi gli altri nomi propri
-$persons = nlp_persons($db);
-$cand = [];
-$r = $db->query('SELECT id, title, body FROM entries');
-while ($r && ($x = $r->fetchArray(SQLITE3_ASSOC))) {
-  foreach (nlp_person_candidates($db, (string)$x['title'] . "\n" . (string)$x['body'], $persons, 12) as $c) {
-    $cand[$c] = ($cand[$c] ?? 0) + 1;
-  }
-}
-$likely = $other = [];
-foreach ($cand as $c => $n) {
-  if (nlp_is_likely_person((string)$c)) $likely[(string)$c] = $n; else $other[(string)$c] = $n;
-}
-arsort($likely); arsort($other);
+$people = persons_all($db);
+['likely' => $likely, 'other' => $other] = person_candidates_all($db);
 
 people_head($site, 'Persone');
 ?>

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/lib_nlp.php';
+require __DIR__ . '/lib_browse.php';
 require __DIR__ . '/lib_search.php';
 require __DIR__ . '/nav.php';
 require_login();
@@ -18,28 +19,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $dbw = db_rw();
     if ($action === 'save') {
       $name = trim((string)($_POST['name'] ?? ''));
-      $q    = trim((string)($_POST['q'] ?? ''));
-      if ($name === '' || $q === '') {
-        flash_set('err', 'Nome e query sono obbligatori.');
-      } elseif (mb_strlen($name, 'UTF-8') > 80) {
-        flash_set('err', 'Nome troppo lungo (max 80).');
-      } else {
-        $st = $dbw->prepare(
-          "INSERT INTO saved_searches(owner, name, q) VALUES(:o,:n,:q)
-           ON CONFLICT(owner, name) DO UPDATE SET q = excluded.q, created_at = datetime('now')"
-        );
-        $st->bindValue(':o', $me, SQLITE3_TEXT);
-        $st->bindValue(':n', $name, SQLITE3_TEXT);
-        $st->bindValue(':q', $q, SQLITE3_TEXT);
-        $st->execute();
-        flash_set('ok', 'Ricerca «' . $name . '» salvata.');
-      }
+      saved_put($dbw, $me, $name, (string)($_POST['q'] ?? ''));
+      flash_set('ok', 'Ricerca «' . $name . '» salvata.');
     } elseif ($action === 'delete') {
-      $id = (int)($_POST['id'] ?? 0);
-      $st = $dbw->prepare('DELETE FROM saved_searches WHERE id=:i AND owner=:o');
-      $st->bindValue(':i', $id, SQLITE3_INTEGER);
-      $st->bindValue(':o', $me, SQLITE3_TEXT);
-      $st->execute();
+      saved_delete($dbw, $me, (int)($_POST['id'] ?? 0));
       flash_set('ok', 'Ricerca eliminata.');
     }
   } catch (Throwable $e) {
@@ -73,11 +56,7 @@ $cur_qs = http_build_query(array_filter([
 ], static fn($v) => $v !== '' && $v !== null));
 
 /* ricerche salvate */
-$saved = [];
-$st = $db->prepare('SELECT id, name, q FROM saved_searches WHERE owner=:o ORDER BY name COLLATE NOCASE');
-$st->bindValue(':o', $me, SQLITE3_TEXT);
-$rs = $st->execute();
-while ($r = $rs->fetchArray(SQLITE3_ASSOC)) $saved[] = $r;
+$saved = saved_all($db, $me);
 
 $rows = [];
 $total = 0;

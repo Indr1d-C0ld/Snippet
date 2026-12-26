@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/lib_nlp.php';
+require __DIR__ . '/lib_browse.php';
 require __DIR__ . '/nav.php';
 require_login();
 
@@ -15,26 +16,7 @@ $site = (string)(cfg()['site_name'] ?? 'snippet');
 $db = db_ro();
 $tid = (int)($_GET['id'] ?? 0);
 
-$themes = [];
-$r = $db->query("SELECT c.id, c.label, c.size, c.terms, MIN(e.created_at) first, MAX(e.created_at) last,
-                   SUM(e.created_at >= datetime('now', '-14 days')) recent
-                 FROM clusters c JOIN entries e ON e.cluster = c.id
-                 GROUP BY c.id ORDER BY recent DESC, c.size DESC, last DESC");
-while ($r && ($x = $r->fetchArray(SQLITE3_ASSOC))) $themes[(int)$x['id']] = $x;
-
-function theme_detail(SQLite3 $db, int $tid): array {
-  $out = ['entries' => [], 'persons' => [], 'tags' => []];
-  $r = $db->query("SELECT id, slug, title, body, created_at FROM entries WHERE cluster = $tid ORDER BY created_at DESC");
-  while ($r && ($x = $r->fetchArray(SQLITE3_ASSOC))) $out['entries'][] = $x;
-  $r = $db->query("SELECT p.id, p.name, COUNT(*) c FROM entry_persons ep JOIN persons p ON p.id = ep.person_id
-                   JOIN entries e ON e.id = ep.entry_id WHERE e.cluster = $tid GROUP BY p.id ORDER BY c DESC");
-  while ($r && ($x = $r->fetchArray(SQLITE3_ASSOC))) $out['persons'][] = $x;
-  $r = $db->query("SELECT t.name, COUNT(*) c FROM entry_tags et JOIN tags t ON t.id = et.tag_id
-                   JOIN entries e ON e.id = et.entry_id WHERE e.cluster = $tid
-                   GROUP BY t.id HAVING c >= 2 ORDER BY c DESC, t.name LIMIT 15");
-  while ($r && ($x = $r->fetchArray(SQLITE3_ASSOC))) $out['tags'][] = $x;
-  return $out;
-}
+$themes = themes_all($db);
 
 $title = $tid > 0 && isset($themes[$tid]) ? (string)$themes[$tid]['label'] : 'Temi';
 ?>

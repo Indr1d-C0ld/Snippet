@@ -43,8 +43,8 @@ fun SchermataScrivi(vm: Modello) {
             Tasto("Salva", icona = "invia", pieno = true, attivo = pronto) { vm.salva() }
         })
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-            Pagina(b.titolo, { vm.scrivi(titolo = it.replace("\n", " ").take(200)) }, "Titolo, se vuoi", MaterialTheme.typography.titleLarge, true)
-            Pagina(b.testo, { vm.scrivi(testo = it) }, "Che cosa ti passa per la testa?", StileVoce, false)
+            CampoGrande(b.titolo, { vm.scrivi(titolo = it.replace("\n", " ").take(200)) }, "Titolo, se vuoi", MaterialTheme.typography.titleLarge, true)
+            CampoGrande(b.testo, { vm.scrivi(testo = it) }, "Che cosa ti passa per la testa?", StileVoce, false)
         }
         if (b.allegati.isNotEmpty() || vm.aggiungendo > 0) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             b.allegati.forEach { a -> key(a.file) { Pezzetto(vm, a) } }
@@ -70,7 +70,7 @@ fun SchermataScrivi(vm: Modello) {
 }
 
 @Composable
-private fun Pagina(valore: String, cambia: (String) -> Unit, invito: String, stile: TextStyle, uno: Boolean) {
+fun CampoGrande(valore: String, cambia: (String) -> Unit, invito: String, stile: TextStyle, uno: Boolean) {
     val t = LocalTema.current
     BasicTextField(valore, cambia, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).then(if (uno) Modifier else Modifier.heightIn(min = 220.dp)).semantics { contentDescription = if (uno) "Titolo" else "Testo della voce" },
         textStyle = stile.copy(color = t.inchiostro), singleLine = uno, cursorBrush = SolidColor(t.rosso),

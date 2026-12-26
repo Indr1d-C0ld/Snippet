@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/lib_nlp.php';
+require __DIR__ . '/lib_browse.php';
 require __DIR__ . '/nav.php';
 require_login();
 
@@ -18,29 +19,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $db = db_rw();
 
     if ($action === 'rename') {
-      $id = (int)($_POST['id'] ?? 0);
-      $new = nlp_tag_normalize((string)($_POST['name'] ?? ''));
-      if ($id <= 0 || $new === '') throw new RuntimeException('id o nuovo nome non validi.');
-      // Rinominare = fondere nel nome nuovo (creato se serve): cosi' anche gli
-      // #hashtag nel testo vengono riscritti e il vecchio nome diventa alias.
-      $kind = (string)$db->querySingle('SELECT kind FROM tags WHERE id=' . $id);
-      $target = (int)$db->querySingle('SELECT id FROM tags WHERE name=' . "'" . SQLite3::escapeString($new) . "'");
-      $existed = $target > 0;
-      if (!$existed) $target = nlp_tag_id($db, $new, $kind === 'auto' ? 'auto' : 'manual');
-      if ($target !== $id) {
-        $n = db_tx($db, static fn() => tag_merge($db, $id, $target, current_user()));
-        flash_set('ok', ($existed ? 'Tag unito in «' : 'Tag rinominato in «') . $new . "» ($n voci).");
-      }
+      $x = tag_rename($db, (int)($_POST['id'] ?? 0), (string)($_POST['name'] ?? ''), current_user());
+      if ($x['n'] !== null) flash_set('ok', ($x['merged'] ? 'Tag unito in «' : 'Tag rinominato in «') . $x['name'] . "» ({$x['n']} voci).");
     } elseif ($action === 'merge') {
       $from = (int)($_POST['from'] ?? 0);
       $into = (int)($_POST['into'] ?? 0);
       $n = db_tx($db, static fn() => tag_merge($db, $from, $into, current_user()));
       flash_set('ok', "Tag fusi ($n voci aggiornate).");
     } elseif ($action === 'merge_dismiss') {
-      $pair = (string)($_POST['pair'] ?? '');
-      $list = json_decode((string)kv_get($db, 'tag_merge_dismissed', '[]'), true) ?: [];
-      if ($pair !== '' && !in_array($pair, $list, true)) $list[] = $pair;
-      kv_set($db, 'tag_merge_dismissed', json_encode(array_values($list), JSON_UNESCAPED_UNICODE));
+      tag_merge_dismiss($db, (string)($_POST['pair'] ?? ''));
       flash_set('ok', 'Ok, non lo propongo piu\'.');
     } elseif ($action === 'delete') {
       $id = (int)($_POST['id'] ?? 0);
@@ -107,16 +94,7 @@ if ($focus !== '') {
   );
   while ($r && ($x = $r->fetchArray(SQLITE3_ASSOC))) $entries[] = $x;
 
-  $cooc = [];
-  $r = $db->query("
-    SELECT t2.name, COUNT(*) AS c
-    FROM entry_tags et1
-    JOIN entry_tags et2 ON et2.entry_id = et1.entry_id AND et2.tag_id <> et1.tag_id
-    JOIN tags t2 ON t2.id = et2.tag_id
-    WHERE et1.tag_id = $tid
-    GROUP BY t2.name ORDER BY c DESC, t2.name LIMIT 25
-  ");
-  while ($r && ($x = $r->fetchArray(SQLITE3_ASSOC))) $cooc[] = $x;
+  $cooc = tag_with($db, $tid);
   ?>
 <?php page_start('#' . $focus, 'tags'); ?>
   <?php notice($flash); ?>
@@ -191,20 +169,7 @@ if ($focus !== '') {
 
 /* ===================== elenco completo ===================== */
 $sort = (string)($_GET['sort'] ?? 'count');
-$order = $sort === 'name' ? 't.name COLLATE NOCASE ASC' : 'c DESC, t.name COLLATE NOCASE ASC';
-
-$tags = [];
-$r = $db->query("
-  SELECT t.id, t.name, t.kind,
-         COUNT(DISTINCT et.entry_id) AS c,
-         MAX(e.created_at) AS last_used
-  FROM tags t
-  LEFT JOIN entry_tags et ON et.tag_id = t.id
-  LEFT JOIN entries e ON e.id = et.entry_id
-  GROUP BY t.id
-  ORDER BY $order
-");
-while ($r && ($x = $r->fetchArray(SQLITE3_ASSOC))) $tags[] = $x;
+$tags = tags_all($db, $sort === 'name');
 
 $sw = [];
 $r = $db->query('SELECT word, added_at FROM stopwords_custom ORDER BY word');
