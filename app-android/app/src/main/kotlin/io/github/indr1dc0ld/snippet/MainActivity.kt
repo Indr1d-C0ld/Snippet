@@ -18,6 +18,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -151,7 +153,7 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-/** Schede, avvisi e contenuto. Oltre gli 840 dp le schede vanno di lato, come sul sito. */
+/** Schede, avvisi e contenuto. Oltre gli 840 dp le schede vanno di lato, e la voce si apre accanto all'elenco. */
 @Composable
 private fun Impalcatura(vm: Modello) {
     val t = LocalTema.current
@@ -161,39 +163,34 @@ private fun Impalcatura(vm: Modello) {
     val stati = rememberSaveableStateHolder()
     BoxWithConstraints(Modifier.fillMaxSize().background(t.carta)) {
         val largo = maxWidth >= 840.dp
+        // con i caratteri molto grandi, su un telefono in orizzontale, due colonne sarebbero troppo strette
+        val dueColonne = largo && maxWidth / maxOf(1f, androidx.compose.ui.platform.LocalDensity.current.fontScale) >= 600.dp
+        val sinistra = (maxWidth * .38f).coerceIn(330.dp, 460.dp)
         val cima = vm.pila.lastOrNull()
-        Row(Modifier.fillMaxSize()) {
+        val elenco = vm.elenco
+        val dettaglio = cima?.takeIf { it.dettaglio }
+        val foto = cima as? Schermata.Foto
+        // una foto prende tutto lo schermo: sotto non resta niente, ma lo scorrimento si ritrova
+        if (foto != null) stati.SaveableStateProvider("foto") { SchermataFoto(vm, foto.allegato) }
+        else Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             if (largo) NavigationRail(containerColor = t.carta) {
-                Spacer(Modifier.height(24.dp))
-                Scheda.entries.forEach { s -> NavigationRailItem(vm.scheda == s && cima == null, { vm.vai(s) }, { Ico(s.icona) }, label = { Text(s.nome) },
-                    colors = NavigationRailItemDefaults.colors(selectedTextColor = t.rosso, selectedIconColor = t.inchiostro, indicatorColor = t.carta, unselectedIconColor = t.inchiostro, unselectedTextColor = t.inchiostro)) }
+                // un telefono in orizzontale e' basso: con i caratteri grandi le schede scorrono
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp), Arrangement.spacedBy(4.dp)) { Scheda.entries.forEach { s -> NavigationRailItem(vm.scheda == s && elenco == null, { vm.vai(s) }, { Ico(s.icona) }, label = { Text(s.nome) },
+                    colors = NavigationRailItemDefaults.colors(selectedTextColor = t.rosso, selectedIconColor = t.inchiostro, indicatorColor = t.riga.copy(alpha = .55f), unselectedIconColor = t.inchiostro, unselectedTextColor = t.inchiostro)) } }
             }
             Column(Modifier.weight(1f)) {
                 Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
-                    val chiave = if (cima is Schermata.Foto) "foto" else cima?.chiave ?: "scheda-${vm.scheda}"
-                    Box(Modifier.widthIn(max = 780.dp).fillMaxSize()) { stati.SaveableStateProvider(chiave) {
-                        when (cima) {
-                            is Schermata.Leggi -> SchermataVoce(vm)
-                            is Schermata.Foto -> SchermataFoto(vm, cima.allegato)
-                            is Schermata.Cerca -> SchermataCerca(vm, cima)
-                            is Schermata.Calendario -> SchermataCalendario(vm)
-                            is Schermata.Etichette -> SchermataTag(vm)
-                            is Schermata.Persone -> SchermataPersone(vm)
-                            is Schermata.Temi -> SchermataTemi(vm)
-                            is Schermata.Statistiche -> SchermataStatistiche(vm)
-                            is Schermata.Cestino -> SchermataCestino(vm)
-                            is Schermata.Elenco -> SchermataElenco(vm, cima)
-                            is Schermata.Modifica -> SchermataModifica(vm, cima)
-                            is Schermata.Cronologia -> SchermataCronologia(vm, cima)
-                            null -> when (vm.scheda) {
-                                Scheda.OGGI -> SchermataOggi(vm)
-                                Scheda.DIARIO -> SchermataDiario(vm)
-                                Scheda.SCRIVI -> SchermataScrivi(vm)
-                                Scheda.ALTRO -> SchermataAltro(vm)
-                            }
+                    val aFianco = dueColonne && (dettaglio != null || elenco is Schermata.Elenco || elenco is Schermata.Cerca || (elenco == null && (vm.scheda == Scheda.OGGI || vm.scheda == Scheda.DIARIO)))
+                    @Composable fun pagina(s: Schermata?) = stati.SaveableStateProvider(s?.chiave ?: "scheda-${vm.scheda}") { Box(if (largo && s == null) Modifier.navigationBarsPadding() else Modifier) { Pagina(vm, s) } }
+                    if (aFianco) Row(Modifier.fillMaxSize()) {
+                        Box(Modifier.width(sinistra).fillMaxHeight()) { pagina(elenco) }
+                        VerticalDivider(color = t.riga)
+                        Box(Modifier.weight(1f).fillMaxHeight(), Alignment.TopCenter) {
+                            if (dettaglio != null) Box(Modifier.widthIn(max = 780.dp).fillMaxSize()) { pagina(dettaglio) }
+                            else Box(Modifier.fillMaxSize(), Alignment.Center) { Vuoto("Scegli una voce", "Si apre qui, accanto all'elenco.") }
                         }
-                    } }
-                    SnackbarHost(avvisi, Modifier.align(Alignment.BottomCenter).then(if (cima != null || largo) Modifier.navigationBarsPadding() else Modifier).imePadding())
+                    } else Box(Modifier.widthIn(max = 780.dp).fillMaxSize()) { pagina(cima) }
+                    SnackbarHost(avvisi, Modifier.align(Alignment.BottomCenter).widthIn(max = 600.dp).then(if (cima != null || largo) Modifier.navigationBarsPadding() else Modifier).imePadding())
                 }
                 if (cima == null && !largo && !WindowInsets.isImeVisibile()) {
                     HorizontalDivider(color = t.riga)
@@ -204,6 +201,28 @@ private fun Impalcatura(vm: Modello) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun Pagina(vm: Modello, s: Schermata?) = when (s) {
+    is Schermata.Leggi -> SchermataVoce(vm)
+    is Schermata.Foto -> SchermataFoto(vm, s.allegato)
+    is Schermata.Cerca -> SchermataCerca(vm, s)
+    is Schermata.Calendario -> SchermataCalendario(vm)
+    is Schermata.Etichette -> SchermataTag(vm)
+    is Schermata.Persone -> SchermataPersone(vm)
+    is Schermata.Temi -> SchermataTemi(vm)
+    is Schermata.Statistiche -> SchermataStatistiche(vm)
+    is Schermata.Cestino -> SchermataCestino(vm)
+    is Schermata.Elenco -> SchermataElenco(vm, s)
+    is Schermata.Modifica -> SchermataModifica(vm, s)
+    is Schermata.Cronologia -> SchermataCronologia(vm, s)
+    null -> when (vm.scheda) {
+        Scheda.OGGI -> SchermataOggi(vm)
+        Scheda.DIARIO -> SchermataDiario(vm)
+        Scheda.SCRIVI -> SchermataScrivi(vm)
+        Scheda.ALTRO -> SchermataAltro(vm)
     }
 }
 

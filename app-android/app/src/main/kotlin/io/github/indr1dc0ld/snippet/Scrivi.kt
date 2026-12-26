@@ -25,6 +25,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
@@ -52,11 +53,11 @@ fun SchermataScrivi(vm: Modello) {
         }
         HorizontalDivider(color = t.riga)
         val r = vm.registra
-        if (facce && r == null) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+        if (facce && r == null) Strumenti(Modifier.padding(vertical = 4.dp)) {
             MOODI.forEachIndexed { i, n -> Strumento("umore${i + 1}", n, b.umore == i + 1) { vm.umore(i + 1); facce = false } }
         }
         if (r != null) Registrazione(r) { vm.ferma(it) }
-        else Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        else Strumenti {
             Strumento(if (b.umore > 0) "umore${b.umore}" else "umore4", if (b.umore > 0) MOODI[b.umore - 1] else "Umore", b.umore > 0) { facce = !facce }
             Strumento("luogo", luogoDiviso(b.luogo).let { (n, c) -> n.ifEmpty { if (c.isEmpty()) "Luogo" else "Qui" } }, b.luogo.isNotEmpty()) { dove = true }
             Strumento("vocale", "Vocale") { vm.richieste.trySend(Modello.Richiesta.MICROFONO) }
@@ -78,8 +79,15 @@ fun CampoGrande(valore: String, cambia: (String) -> Unit, invito: String, stile:
         decorationBox = { dentro -> Box { if (valore.isEmpty()) Text(invito, style = stile, color = t.tenue); dentro() } })
 }
 
+/** Tutti in vista, larghi uguali; con i caratteri grandi i nomi restano interi e la fila scorre. */
 @Composable
-private fun RowScope.Strumento(icona: String, nome: String, scelto: Boolean = false, onClick: () -> Unit) = TextButton(onClick, Modifier.weight(1f).semantics { selected = scelto }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 8.dp)) {
+private fun Strumenti(modifier: Modifier = Modifier, dentro: @Composable RowScope.() -> Unit) =
+    Row(modifier.fillMaxWidth().then(if (caratteriGrandi()) Modifier.horizontalScroll(rememberScrollState()) else Modifier).padding(horizontal = 4.dp), content = dentro)
+
+@Composable private fun caratteriGrandi() = LocalDensity.current.fontScale > 1.3f
+
+@Composable
+private fun RowScope.Strumento(icona: String, nome: String, scelto: Boolean = false, onClick: () -> Unit) = TextButton(onClick, (if (caratteriGrandi()) Modifier.widthIn(min = 72.dp) else Modifier.weight(1f)).semantics { selected = scelto }, contentPadding = PaddingValues(horizontal = if (caratteriGrandi()) 10.dp else 2.dp, vertical = 8.dp)) {
     val t = LocalTema.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Ico(icona, colore = t.inchiostro)

@@ -3,11 +3,11 @@
 Dalla 1.0.0 le versioni sono numerate: il primo numero cambia se per aggiornare
 serve un intervento a mano, il secondo per le novità, il terzo per le correzioni.
 
-## 1.1.0 (non ancora pubblicata) — L'app Android
+## 1.1.0 (2026-12-26) — L'app Android
 
-Le prime quattro tappe dell'app: l'ingresso sul server, la 0.1.0 che legge e scrive, la
-0.2.0 con quello che il browser non fa, la 0.3.0 che ritrova e modifica. Schema del database dalla versione 11 alla 12, con la solita copia prima di
-migrare. Il bot non cambia.
+L'app in cinque tappe: l'ingresso sul server, la 0.1.0 che legge e scrive, la 0.2.0 con
+quello che il browser non fa, la 0.3.0 che ritrova e modifica, la 1.0.0 per i tablet.
+Schema del database dalla versione 11 alla 12, con la solita copia prima di migrare. Il bot non cambia.
 
 ### Nuovo
 - `app-android/`: app nativa per Android 9 o successivo. Pagina Oggi, diario, lettura
@@ -20,6 +20,11 @@ migrare. Il bot non cambia.
 - App 0.3.0: ricerca per parole e per significato, calendario, tag, persone, temi,
   statistiche; modifica con cronologia, cestino, note, umore e luogo. Se una voce cambia
   altrove mentre la si modifica, l'app lo dice prima di sostituirla.
+- App 1.0.0: su tablet e schermi larghi la voce si apre accanto all'elenco. In «Scrivi»,
+  sul tablet, gli strumenti non finiscono più sotto la barra di Android. Con i caratteri
+  grandi l'ora e i nomi degli strumenti restano interi; righe e pulsanti bassi sono ora
+  di almeno 48 dp; il grafico dell'umore si legge anche con TalkBack.
+- `app-android/README.en.md`: il README dell'app in inglese.
 - `webapp/app.php`: API per l'app, con un gettone per ogni telefono. Il server ne
   conserva solo l'impronta.
 - In **Accesso e sicurezza**, la scheda «App Android»: un codice a uso singolo per

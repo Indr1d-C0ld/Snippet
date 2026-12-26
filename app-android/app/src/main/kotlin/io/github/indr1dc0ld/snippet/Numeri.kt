@@ -23,6 +23,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +51,7 @@ fun SchermataStatistiche(vm: Modello) {
     LaunchedEffect(vm.versione) { p.aggiorna() }
     val l = p.lettura; val d = l.dati
     Column {
-        Testata("Statistiche", indietro = { vm.indietro() })
+        Testata("Statistiche", indietro = { vm.esci() })
         Fascia(l, d != null) { p.leggi() }
         if (d == null) { if (l.errore == null) Attesa() else Vuoto("Non si carica", l.errore, "Riprova") { p.leggi() }; return@Column }
         Tirabile(l.carica, { p.leggi() }) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) { Numeri(vm, d); Spacer(Modifier.height(24.dp)) } }
@@ -103,11 +104,11 @@ private fun ColumnScope.Numeri(vm: Modello, d: JSONObject) {
     if (ore.size == 7) Ore(ore)
 
     fun voci(k: String) = d.optJSONArray(k).oggetti()
-    voci("hubs").takeIf { it.isNotEmpty() }?.let { l -> Titoletto("Voci più collegate"); l.forEach { x -> Porta(null, x.str("label"), destra = "${x.optInt("n")}") { vm.apri(Schermata.Leggi(x.str("slug"))) } } }
+    voci("hubs").takeIf { it.isNotEmpty() }?.let { l -> Titoletto("Voci più collegate"); l.forEach { x -> Porta(null, x.str("label"), destra = "${x.optInt("n")}") { vm.scegli(x.str("slug")) } } }
     voci("isolated").takeIf { it.isNotEmpty() }?.let { l ->
         Titoletto("Voci isolate"); val n = d.optInt("isolated_total")
         Text("Senza alcun collegamento: $n." + if (n > l.size) " Ecco le ${l.size} più recenti." else "", lati, style = MaterialTheme.typography.bodySmall, color = t.tenue)
-        l.forEach { x -> Porta(null, x.str("label")) { vm.apri(Schermata.Leggi(x.str("slug"))) } }
+        l.forEach { x -> Porta(null, x.str("label")) { vm.scegli(x.str("slug")) } }
     }
     d.nomi("words_top").takeIf { it.isNotEmpty() }?.let { l -> Titoletto("Parole ricorrenti"); Vicini(l.take(30).map { (n, c) -> Triple(null, "$n $c") { vm.apri(Schermata.Cerca(n)) } }, lati) }
 }
@@ -116,7 +117,7 @@ private fun ColumnScope.Numeri(vm: Modello, d: JSONObject) {
 private fun Sotto(s: String) = Text(s, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
 
 @Composable
-private fun Coppia(a: String, b: String, onClick: (() -> Unit)? = null) = Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick).heightIn(min = 44.dp) else Modifier).padding(horizontal = 16.dp, vertical = 6.dp).semantics(true) { }, verticalAlignment = Alignment.CenterVertically) {
+private fun Coppia(a: String, b: String, onClick: (() -> Unit)? = null) = Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick).heightIn(min = 48.dp) else Modifier).padding(horizontal = 16.dp, vertical = 6.dp).semantics(true) { }, verticalAlignment = Alignment.CenterVertically) {
     Text(a, Modifier.weight(1f)); Text(b, fontWeight = FontWeight.Bold)
 }
 
@@ -126,7 +127,7 @@ private class Barra(val nome: String, val n: Int, val apri: () -> Unit)
 private fun Barre(l: List<Barra>) {
     val t = LocalTema.current
     val max = maxOf(1, l.maxOfOrNull { it.n } ?: 1)
-    l.forEach { b -> Row(Modifier.fillMaxWidth().then(if (b.n > 0) Modifier.clickable(onClick = b.apri) else Modifier).semantics(true) { }.heightIn(min = 32.dp).padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    l.forEach { b -> Row(Modifier.fillMaxWidth().then(if (b.n > 0) Modifier.clickable(onClick = b.apri) else Modifier).semantics(true) { }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(b.nome, Modifier.width(minOf(110.conCaratteri(), 150.dp)).padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Box(Modifier.weight(1f)) { if (b.n > 0) Box(Modifier.fillMaxWidth(maxOf(.02f, b.n.toFloat() / max)).height(14.dp).clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)).background(t.link)) }
         Text("${b.n}", Modifier.widthIn(min = 36.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.bodyMedium, color = t.tenue)
@@ -146,7 +147,7 @@ private fun Anno(giorni: Map<String, Int>, oggi: LocalDate, apri: (String) -> Un
     val penna = rememberTextMeasurer(); val stile = MaterialTheme.typography.labelSmall.copy(color = t.tenue)
     val scritti = giorni.count { it.value > 0 }
     Box(Modifier.fillMaxWidth().horizontalScroll(stato).padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Canvas(Modifier.size(passo * settimane + 12.dp, cima + passo * 7).semantics { contentDescription = "Calendario dell'ultimo anno: hai scritto in $scritti giorni" }
+        Canvas(Modifier.size(passo * settimane + 12.dp, cima + passo * 7).semantics { contentDescription = "Calendario dell'ultimo anno: hai scritto in $scritti giorni. Per aprirne uno c'è «Calendario e filtri»" }
             .pointerInput(giorni) { detectTapGestures { o ->
                 val w = (o.x / passo.toPx()).toInt(); val g = ((o.y - cima.toPx()) / passo.toPx()).toInt()
                 if (o.y >= cima.toPx() && g in 0..6) "${inizio.plusDays(w * 7L + g)}".let { if ((giorni[it] ?: 0) > 0) apri(it) }
@@ -175,7 +176,7 @@ private fun Andamento(sett: Map<LocalDate, Double>, oggi: LocalDate) {
     var scelto by remember { mutableStateOf<Int?>(null) }
     val sinistra = 56.conCaratteri(); val piede = 18.conCaratteri(); val mezza = 8.conCaratteri()
     val dice = letti.lastOrNull()?.let { "L'ultima, del ${giorno("${it.first}", oggi)}: ${decimale(it.second!!)} su 5" } ?: ""
-    Canvas(Modifier.fillMaxWidth().height(170.dp + piede).padding(horizontal = 16.dp, vertical = 8.dp).semantics { contentDescription = "Umore medio di ogni settimana negli ultimi sei mesi. $dice" }
+    Canvas(Modifier.fillMaxWidth().height(170.dp + piede).padding(horizontal = 16.dp, vertical = 8.dp).semantics { contentDescription = "Umore medio di ogni settimana negli ultimi sei mesi. $dice"; stateDescription = letti.joinToString("; ") { (d, m) -> "dal ${giorno("$d", oggi)} ${decimale(m!!)}" } }
         .pointerInput(sett) { detectTapGestures { o -> val x = (size.width - sinistra.toPx() - 8.dp.toPx()) / 25
             scelto = punti.indices.filter { punti[it].second != null }.minByOrNull { kotlin.math.abs(sinistra.toPx() + it * x - o.x) } } }) {
         val x0 = sinistra.toPx(); val passo = (size.width - x0 - 8.dp.toPx()) / 25; val basso = size.height - piede.toPx(); val alto = mezza.toPx()

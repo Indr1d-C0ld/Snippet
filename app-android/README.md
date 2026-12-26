@@ -1,10 +1,23 @@
 # Snippet per Android
 
+[English](README.en.md)
+
 App nativa per il proprio [Snippet](../README.md): si scrive, si allegano foto e
 vocali e si rilegge il diario, anche quando manca la rete.
 
-**In preparazione (0.3.0), circa 4 MB.** Si legge, si scrive, si registra, si cerca e si
-modifica. Serve Snippet 1.1.0 o successivo sul server.
+**Versione 1.0.0, circa 4 MB.** Si legge, si scrive, si registra, si cerca e si
+modifica, dal telefono e dal tablet. L'app è in italiano, come il sito.
+
+## Installare
+
+1. Sul server serve Snippet 1.1.0 o successivo.
+2. Dal telefono, scaricare `Snippet-Android-1.0.0.apk` dalle
+   [versioni pubblicate](https://github.com/Indr1d-C0ld/Snippet/releases) e aprirlo. Android
+   chiede una volta di permettere l'installazione da quella fonte.
+3. Sul sito, in «Accesso e sicurezza», toccare «Collega un telefono»: dà un codice a uso
+   singolo, da scrivere nell'app con l'indirizzo del proprio Snippet.
+
+Gli aggiornamenti si installano sopra: bozza, voci in attesa e collegamento restano.
 
 Restano sul sito la mappa delle correlazioni, l'importazione e l'esportazione (in «Altro»
 c'è il collegamento), gli allegati da aggiungere o togliere a una voce già scritta e le
@@ -19,6 +32,8 @@ statistiche, niente pubblicità.
 ![La ricerca, il calendario, le statistiche](schermate/ritrovare.webp)
 
 ![Umore e luogo, il vocale al volo, gli avvisi](schermate/fuori.webp)
+
+![Su un tablet: il diario a sinistra, la voce aperta a destra](schermate/tablet.webp)
 
 ## Che cosa fa
 
@@ -58,6 +73,11 @@ statistiche, niente pubblicità.
   oppure tutto il diario. Funzionano anche calendario, tag e ricerca per parole, sulle voci
   che sono sul telefono. Per modificare serve la rete.
 - **Blocco** con impronta, volto o PIN del telefono.
+- **Tablet e schermi larghi**: l'elenco a sinistra e la voce a destra, anche per tag,
+  persone, giorni e risultati della ricerca. Le foto si aprono a tutto schermo.
+- **Accessibilità**: comandi con un nome per TalkBack e larghi almeno 48 dp, contrasto
+  dei testi almeno 4,5:1 nei due temi, caratteri del telefono fino al doppio. I quadratini
+  dell'anno, nelle statistiche, sono più piccoli: gli stessi giorni si aprono dal calendario.
 - Tema chiaro, scuro o come il telefono, con i colori e le icone del sito.
 
 Le foto scelte con «Foto» e gli scatti vengono ridotti a 2560 px e perdono i dati della
@@ -135,7 +155,7 @@ nell'app: `python3 strumenti/icone.py`.
 | `Avvisi.kt` | notifiche, promemoria, widget |
 | `Dintorni.kt` | posizione |
 | `Ritrova.kt` | ricerca, elenchi con filtri, modifica |
-| `Modello.kt` | stato dell'app |
+| `Modello.kt` · `MainActivity.kt` | stato dell'app, navigazione, colonne |
 | `Testo.kt` | il Markdown leggero, con le regole del sito |
 | `Schermate.kt` · `Ritrovare.kt` · `Numeri.kt` · `Scrivi.kt` · `Media.kt` · `Ui.kt` · `Tema.kt` | interfaccia |
 

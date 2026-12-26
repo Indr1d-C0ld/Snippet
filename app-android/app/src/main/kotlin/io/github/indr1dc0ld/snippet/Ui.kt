@@ -27,9 +27,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 
 @Composable
@@ -82,7 +84,7 @@ fun Interruttore(titolo: String, sotto: String, acceso: Boolean, cambia: (Boolea
 @Composable
 fun Scelta(titolo: String, sotto: String?, scelta: Boolean, onClick: () -> Unit) {
     val t = LocalTema.current
-    Row(Modifier.fillMaxWidth().clickable(role = Role.RadioButton, onClick = onClick).semantics { selected = scelta }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.RadioButton, onClick = onClick).heightIn(min = 48.dp).semantics { selected = scelta }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         RadioButton(scelta, null, colors = RadioButtonDefaults.colors(selectedColor = t.rosso, unselectedColor = t.comando))
         Column(Modifier.padding(start = 12.dp)) { Text(titolo); if (sotto != null) Text(sotto, style = MaterialTheme.typography.bodySmall, color = t.tenue) }
     }
@@ -124,7 +126,7 @@ fun Fascia(l: Lettura<*>, haDati: Boolean, riprova: () -> Unit) {
         l.errore != null && haDati -> l.errore
         else -> return
     }
-    Row(Modifier.fillMaxWidth().background(t.riga.copy(alpha = .4f)).clickable(onClickLabel = "Riprova", onClick = riprova).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(t.riga.copy(alpha = .4f)).clickable(onClickLabel = "Riprova", onClick = riprova).semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Ico("senzarete", lato = 16.dp); Spacer(Modifier.width(10.dp)); Text(testo, style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -183,13 +185,23 @@ fun Corpo(testo: String, modifier: Modifier = Modifier, apri: ((String) -> Unit)
     if (apri != null) SelectionContainer { dentro() } else dentro()
 }
 
+/** Si tocca e si apre; accanto all'elenco, quella aperta resta segnata. */
+@Composable
+fun Modifier.voceScelta(vm: Modello, v: Voce): Modifier {
+    val aperta = vm.scelta == v.slug
+    return (if (aperta) background(LocalTema.current.riga.copy(alpha = .45f)) else this).clickable(onClickLabel = "Apri la voce") { vm.scegli(v.slug) }.semantics { selected = aperta }
+}
+
+/** Largo quanto serve all'ora, che cresce con i caratteri del telefono. */
+private val margineOra: Dp @Composable get() = with(LocalDensity.current) { 13.sp.toDp() } * 3.85f + 8.dp
+
 /** Una voce in un elenco: nel margine l'ora, come sul quaderno. */
 @Composable
 fun VoceInElenco(vm: Modello, v: Voce, conGiorno: Boolean = false, max: Int = 600) {
     val t = LocalTema.current
-    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Apri la voce") { vm.apri(Schermata.Leggi(v.slug)) }.height(IntrinsicSize.Min)) {
-        Column(Modifier.width(58.dp).padding(top = 17.dp, end = 8.dp), horizontalAlignment = Alignment.End) {
-            Text(ora(v.creata, Preferenze.fuso), style = MaterialTheme.typography.labelMedium, color = t.tenue)
+    Row(Modifier.fillMaxWidth().voceScelta(vm, v).height(IntrinsicSize.Min)) {
+        Column(Modifier.width(margineOra).padding(top = 17.dp, end = 8.dp), horizontalAlignment = Alignment.End) {
+            Text(ora(v.creata, Preferenze.fuso), softWrap = false, style = MaterialTheme.typography.labelMedium, color = t.tenue)
             if (v.fissata) { Spacer(Modifier.height(6.dp)); Ico("spillo", "Fissata", 16.dp) }
         }
         Box(Modifier.width(1.dp).fillMaxHeight().background(t.margine))
@@ -224,7 +236,7 @@ fun Sotto(v: Voce, tutto: Boolean = false, apri: ((String) -> Unit)? = null) {
             if (i != null) { Ico(i, lato = 16.dp, colore = t.tenue); Spacer(Modifier.width(5.dp)) }
             Text(s, style = MaterialTheme.typography.labelMedium, color = t.tenue)
         } }
-        tag.forEach { (n, auto) -> Text("#$n", if (apri != null) Modifier.align(Alignment.CenterVertically).clickable(onClickLabel = "Voci con questo tag") { apri(n) }.padding(vertical = 8.dp) else Modifier, style = MaterialTheme.typography.labelMedium, color = if (auto) t.tenue else t.link) }
+        tag.forEach { (n, auto) -> Text("#$n", if (apri != null) Modifier.align(Alignment.CenterVertically).clickable(onClickLabel = "Voci con questo tag") { apri(n) }.heightIn(min = 48.dp).wrapContentHeight() else Modifier, style = MaterialTheme.typography.labelMedium, color = if (auto) t.tenue else t.link) }
     }
 }
 val MOODI = listOf("pessimo", "giù", "così così", "bene", "ottimo")

@@ -165,4 +165,28 @@ class BaseTest {
         assertNull(periodoVicino(mapOf("from" to "2026-12-01", "to" to "2026-12-30"), 1))
         assertNull(periodoVicino(mapOf("tag" to "mare"), 1))
     }
+
+    @Test fun elencoAccantoAllaVoce() {
+        val giorno = Schermata.Elenco("x", mapOf("from" to "2026-12-24")); val a = Schermata.Leggi("a"); val b = Schermata.Leggi("b")
+        assertEquals(emptyList<Schermata>(), senzaDettagli(listOf(a, Schermata.Modifica("a", "", ""))))
+        assertEquals(listOf(giorno), senzaDettagli(listOf(giorno, a, b, Schermata.Cronologia("b"))))
+        assertEquals(listOf(a, giorno), senzaDettagli(listOf(a, giorno)))   // da un tag della voce si torna alla voce
+    }
+
+    /** Le soglie WCAG AA: 4,5 per il testo, 3 per i bordi dei comandi. */
+    @Test fun contrasto() {
+        fun lum(c: androidx.compose.ui.graphics.Color): Double {
+            fun f(x: Float) = x.toDouble().let { if (it <= .04045) it / 12.92 else Math.pow((it + .055) / 1.055, 2.4) }
+            return .2126 * f(c.red) + .7152 * f(c.green) + .0722 * f(c.blue)
+        }
+        fun fra(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color): Double { val x = lum(a); val y = lum(b); return (maxOf(x, y) + .05) / (minOf(x, y) + .05) }
+        for (t in listOf(CHIARO, SCURO)) {
+            for (sfondo in listOf(t.carta, t.foglio)) {
+                for ((n, c) in listOf("inchiostro" to t.inchiostro, "tenue" to t.tenue, "link" to t.link, "rosso" to t.rosso)) assertTrue("$n, scuro=${t.scuro}: ${fra(c, sfondo)}", fra(c, sfondo) >= 4.5)
+                assertTrue("comando, scuro=${t.scuro}: ${fra(t.comando, sfondo)}", fra(t.comando, sfondo) >= 3)
+            }
+            assertTrue("pulsante, scuro=${t.scuro}", fra(t.suRosso, t.rosso) >= 4.5)
+            assertTrue("evidenza, scuro=${t.scuro}", fra(t.inchiostro, t.evidenza) >= 4.5)
+        }
+    }
 }

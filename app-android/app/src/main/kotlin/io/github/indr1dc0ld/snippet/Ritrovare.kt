@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -67,7 +68,7 @@ fun Porta(icona: String?, nome: String, sotto: String? = null, destra: String? =
 @Composable
 fun Pillola(nome: String, scelta: Boolean = false, icona: String? = null, onClick: () -> Unit) {
     val t = LocalTema.current
-    Row(Modifier.heightIn(min = 40.dp).clip(MaterialTheme.shapes.small).background(if (scelta) t.riga else t.foglio).border(1.dp, if (scelta) t.comando else t.riga, MaterialTheme.shapes.small)
+    Row(Modifier.heightIn(min = 48.dp).clip(MaterialTheme.shapes.small).background(if (scelta) t.riga else t.foglio).border(1.dp, if (scelta) t.comando else t.riga, MaterialTheme.shapes.small)
         .clickable(onClick = onClick).semantics { selected = scelta; role = Role.Button }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icona != null) { Ico(icona, lato = 16.dp); Spacer(Modifier.width(8.dp)) }
         Text(nome, style = MaterialTheme.typography.bodyMedium)
@@ -86,7 +87,7 @@ private fun Letta(p: Pagina, titolo: String, vm: Modello, azioni: @Composable Ro
     LaunchedEffect(vm.versione) { p.aggiorna() }
     val l = p.lettura; val d = l.dati
     Column {
-        Testata(titolo, sotto, { vm.indietro() }, azioni)
+        Testata(titolo, sotto, { if (titolo == "Cronologia") vm.indietro() else vm.esci() }, azioni)
         Fascia(l, d != null) { p.leggi() }
         if (d == null) { if (l.errore == null) Attesa() else Vuoto("Non si carica", l.errore, "Riprova") { p.leggi() } }
         else Tirabile(l.carica, { p.leggi() }) { LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) { dentro(d); item { Spacer(Modifier.height(24.dp)) } } }
@@ -139,7 +140,7 @@ fun SchermataCerca(vm: Modello, s: Schermata.Cerca) {
     val salvate = r.salvate.lettura.dati?.voci("saved") ?: emptyList()
     Column(Modifier.imePadding()) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Tocco("prima", "Indietro") { vm.indietro() }
+            Tocco("prima", "Indietro") { vm.esci() }
             Campo(r.testo, { r.testo = it }, "Cerca nel diario", Modifier.weight(1f).focusRequester(fuoco), tastiera = KeyboardOptions(imeAction = ImeAction.Search), azioni = KeyboardActions(onSearch = { vai() }))
             if (r.testo.isNotEmpty()) Tocco("chiudi", "Cancella", lato = 16.dp) { r.pulisci(); fuoco.requestFocus() }
             Tocco("cerca", "Cerca", attivo = r.testo.isNotBlank()) { vai() }
@@ -192,8 +193,8 @@ private fun Aiuto(metti: (String) -> Unit) {
     val t = LocalTema.current
     Titoletto("Filtri da scrivere con le parole")
     listOf("tag:" to "lavoro", "persona:" to "Anna", "da:" to "01/09/2026", "a:" to "09/2026", "umore:" to "bene, oppure 1-2", "luogo:" to "casa", "fonte:" to "app, telegram, web").forEach { (k, es) ->
-        Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Aggiungi") { metti(k) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Text(k, Modifier.width(90.dp), color = t.link); Text(es, color = t.tenue)
+        Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Aggiungi") { metti(k) }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Text(k, Modifier.width(with(androidx.compose.ui.platform.LocalDensity.current) { 16.sp.toDp() } * 5.7f), color = t.link); Text(es, color = t.tenue)
         }
     }
     Text("I nomi di più parole vanno fra virgolette: persona:\"Mario Scarpati\". Fra virgolette anche una frase esatta; berl* trova tutto ciò che comincia così.",
@@ -203,7 +204,7 @@ private fun Aiuto(metti: (String) -> Unit) {
 @Composable
 private fun Risultato(vm: Modello, r: Trovata) {
     val t = LocalTema.current; val v = r.voce
-    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Apri la voce") { vm.apri(Schermata.Leggi(v.slug)) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxWidth().voceScelta(vm, v).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(giorno(v.giorno, LocalDate.now(Preferenze.fuso)) + (if (v.archiviata) " · archiviata" else "") + (r.affinita?.let { " · affinità $it%" } ?: ""), style = MaterialTheme.typography.labelMedium, color = t.tenue)
         if (v.titolo.isNotEmpty()) Text(v.titolo, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.titleLarge)
         if (r.pezzo.isNotEmpty()) Text(buildAnnotatedString { tratti(r.pezzo).forEach { (s, trovato) -> if (trovato) withStyle(SpanStyle(background = t.evidenza)) { append(s) } else append(s) } }, Modifier.padding(top = 4.dp), style = StileVoce)
@@ -226,7 +227,7 @@ fun SchermataCalendario(vm: Modello) {
     LaunchedEffect(iso, vm.versione, giro) { c.leggi(m) }
     val conti = c.mese(m)
     Column {
-        Testata("Calendario", indietro = { vm.indietro() })
+        Testata("Calendario", indietro = { vm.esci() })
         Fascia(c.lettura, true) { giro++ }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -311,7 +312,7 @@ fun SchermataElenco(vm: Modello, s: Schermata.Elenco) {
     val d = r.dettagli?.lettura?.dati
     val prima = remember(s) { periodoVicino(s.filtri, -1) }; val dopo = remember(s) { periodoVicino(s.filtri, 1) }
     Column {
-        Testata(titolo, r.totale?.let { quante(it) }, { vm.indietro() }) {
+        Testata(titolo, r.totale?.let { quante(it) }, { vm.esci() }) {
             if (prima != null) Tocco("prima", if (unGiorno) "Giorno prima" else "Mese prima") { vm.sostituisci(s.copy(filtri = prima)) }
             if (dopo != null) Tocco("dopo", if (unGiorno) "Giorno dopo" else "Mese dopo", attivo = dopo["from"]!! <= "$oggi") { vm.sostituisci(s.copy(filtri = dopo)) }
             if (d != null && "tag" in s.filtri) MenuTag(vm, s, d)
@@ -351,10 +352,10 @@ private fun MenuTag(vm: Modello, s: Schermata.Elenco, d: JSONObject) {
     val n = d.str("name"); val id = "${d.optLong("id")}"
     Menu(!vm.occupato, listOf("Rinomina" to { nome = true }, "Elimina il tag" to { via = true }))
     if (nome) Chiedi("Rinomina #$n", "Rinomina", listOf("Nuovo nome" to n), "Cambia anche nel testo delle voci. Se il nome esiste già, i due tag si uniscono.", { nome = false }) {
-        vm.cambia("tag_rename", mapOf("id" to id, "name" to it[0]), "Tag rinominato") { j -> if (vm.pila.lastOrNull() == s) vm.sostituisci(elencoTag(j.str("name"))) }
+        vm.cambia("tag_rename", mapOf("id" to id, "name" to it[0]), "Tag rinominato") { j -> if (vm.elenco == s) vm.sostituisci(elencoTag(j.str("name"))) }
     }
     if (via) Conferma("Eliminare #$n?", "Si toglie da tutte le voci, anche dal loro testo. Le voci restano, e il testo di prima è nella cronologia.", "Elimina", { via = false }) {
-        vm.cambia("tag_delete", mapOf("id" to id), "Tag eliminato") { if (vm.pila.lastOrNull() == s) vm.indietro() }
+        vm.cambia("tag_delete", mapOf("id" to id), "Tag eliminato") { if (vm.elenco == s) vm.esci() }
     }
 }
 
@@ -364,10 +365,10 @@ private fun MenuPersona(vm: Modello, d: JSONObject) {
     val id = d.optLong("id")
     Menu(!vm.occupato, listOf("Modifica" to { cambia = true }, "Rimuovi la persona" to { via = true }))
     if (cambia) Chiedi("Modifica", "Salva", listOf("Nome" to d.str("name"), "Altri nomi, separati da virgola" to d.str("aliases"), "Nota" to d.str("note")), chiudi = { cambia = false }) {
-        vm.cambia("person_update", mapOf("id" to "$id", "name" to it[0], "aliases" to it[1], "note" to it[2]), "Persona aggiornata") { _ -> if ((vm.pila.lastOrNull() as? Schermata.Elenco)?.filtri?.get("person") == "$id") vm.sostituisci(elencoPersona(id, it[0])) }
+        vm.cambia("person_update", mapOf("id" to "$id", "name" to it[0], "aliases" to it[1], "note" to it[2]), "Persona aggiornata") { _ -> if ((vm.elenco as? Schermata.Elenco)?.filtri?.get("person") == "$id") vm.sostituisci(elencoPersona(id, it[0])) }
     }
     if (via) Conferma("Rimuovere ${d.str("name")}?", "Non viene più riconosciuta nelle voci né riproposta. Le voci restano come sono.", "Rimuovi", { via = false }) {
-        vm.cambia("person_delete", mapOf("id" to "$id"), "Persona rimossa") { if ((vm.pila.lastOrNull() as? Schermata.Elenco)?.filtri?.get("person") == "$id") vm.indietro() }
+        vm.cambia("person_delete", mapOf("id" to "$id"), "Persona rimossa") { if ((vm.elenco as? Schermata.Elenco)?.filtri?.get("person") == "$id") vm.esci() }
     }
 }
 

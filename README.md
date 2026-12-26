@@ -100,16 +100,19 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
   in PHP puro, senza librerie né servizi esterni. La password resta come riserva.
 - **Doppio passo** facoltativo: con la password serve anche una passkey o uno dei
   dieci **codici di recupero**, validi una volta sola.
-- **[App Android](app-android/README.md)** (in preparazione): legge e scrive, con foto
+- **[App Android](app-android/README.md)**: legge e scrive, con foto
   e vocali, anche senza rete, e si blocca con l'impronta. Registra a schermo spento,
   parte dalla tendina o da un widget e, se si vuole, ricorda di scrivere. Cerca per
   parole e per significato, ha calendario, tag, persone, temi e statistiche; le voci si
-  modificano, con cronologia e cestino. Un telefono si collega con un codice a uso
+  modificano, con cronologia e cestino. Sul tablet la voce si apre accanto all'elenco.
+  L'APK è fra le [versioni pubblicate](https://github.com/Indr1d-C0ld/Snippet/releases). Un telefono si collega con un codice a uso
   singolo e si scollega dal sito.
 
   ![L'app Android: Oggi, il diario, una voce con due foto, la scrittura con umore e luogo](app-android/schermate/telefono.webp)
 
   ![Nell'app: la ricerca, il calendario, le statistiche](app-android/schermate/ritrovare.webp)
+
+  ![L'app su un tablet: il diario a sinistra, la voce aperta a destra](app-android/schermate/tablet.webp)
 
 - **Registro degli accessi**, riusciti e falliti, tenuto un anno; dispositivi
   ricordati da disconnettere uno per uno o tutti insieme. Per cambiare passkey,

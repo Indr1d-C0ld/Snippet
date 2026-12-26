@@ -29,6 +29,8 @@ enum class Scheda(val nome: String, val icona: String) { OGGI("Oggi", "oggi"), D
 sealed interface Schermata {
     /** Per ritrovare lo scorrimento. Senza nomi ne' testi: finisce fuori dall'app, nello stato salvato da Android. */
     val chiave: String get() = "${this::class.simpleName}-${hashCode()}"
+    /** Riguarda una voce sola: sugli schermi larghi sta a destra, accanto all'elenco da cui si e' aperta. */
+    val dettaglio: Boolean get() = this is Leggi || this is Foto || this is Modifica || this is Cronologia
     data class Leggi(val slug: String) : Schermata
     data class Foto(val allegato: Allegato) : Schermata
     data class Cerca(val testo: String = "") : Schermata
@@ -43,6 +45,9 @@ sealed interface Schermata {
     data class Modifica(val slug: String, val grezzo: String, val base: String) : Schermata
     data class Cronologia(val slug: String) : Schermata
 }
+
+/** L'elenco che resta togliendo le voci aperte sopra: l'ultima schermata e' quella a sinistra. */
+fun senzaDettagli(p: List<Schermata>): List<Schermata> = p.dropLastWhile { it.dettaglio }
 
 /** Una lettura: quella in corso, l'esito, e da quando e' la copia se il server non risponde. */
 class Lettura<T>(val dati: T? = null, val errore: String? = null, val copia: Long? = null, val carica: Boolean = false)
@@ -84,7 +89,17 @@ class Modello(app: Application) : AndroidViewModel(app) {
     fun vai(s: Scheda) { if (scheda == s && pila.isEmpty()) inCima++; pila.clear(); lascia(); scheda = s; if (s == Scheda.OGGI) leggiOggi(); if (s == Scheda.DIARIO && voci.isEmpty()) leggiDiario() }
     fun apri(s: Schermata) { if (pila.lastOrNull() != s) pila.add(s); if (s is Schermata.Leggi) leggiVoce(s.slug) }
     /** Un giorno al posto di un altro: tornando indietro non si ripassano tutti. */
-    fun sostituisci(s: Schermata) { if (pila.isNotEmpty()) pila.removeAt(pila.lastIndex); pila.add(s); lascia() }
+    fun sostituisci(s: Schermata) { chiudiDettagli(); if (pila.isNotEmpty()) pila.removeAt(pila.lastIndex); pila.add(s); lascia() }
+
+    /** L'elenco in vista, da solo o accanto a una voce; null = una delle schede. */
+    val elenco: Schermata? get() = senzaDettagli(pila).lastOrNull()
+    /** La voce aperta accanto all'elenco. */
+    val scelta: String? get() = (pila.lastOrNull { it is Schermata.Leggi } as? Schermata.Leggi)?.slug.takeIf { pila.lastOrNull()?.dettaglio == true }
+    private fun chiudiDettagli() { while (pila.lastOrNull()?.dettaglio == true) pila.removeAt(pila.lastIndex) }
+    /** Da un elenco: la voce prende il posto di quella gia' aperta accanto. */
+    fun scegli(slug: String) { if (scelta == slug && pila.lastOrNull() is Schermata.Leggi) return; chiudiDettagli(); lascia(); apri(Schermata.Leggi(slug)) }
+    /** Indietro dall'elenco, anche con una voce aperta accanto. */
+    fun esci() { chiudiDettagli(); indietro() }
 
     /** Lo stato delle schermate aperte: resta girando il telefono e andando avanti e indietro. */
     private val stati = HashMap<Schermata, Any>()

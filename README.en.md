@@ -106,15 +106,20 @@ by [RSSIntel](https://github.com/Indr1d-C0ld/RSSIntel).
   fallback.
 - Optional **second step**: along with the password you also need a passkey or one
   of ten **recovery codes**, each valid only once.
-- **[Android app](app-android/README.md)** (in progress, in Italian): reads and writes,
+- **[Android app](app-android/README.en.md)** (in Italian): reads and writes,
   with photos and voice notes, even offline, and locks with your fingerprint. It records
   with the screen off, starts from Quick Settings or a widget and, if you like, reminds
   you to write. It searches by words and by meaning, and has the calendar, tags, people,
-  topics and statistics; entries can be edited, with history and trash. A phone is connected with a single-use code and disconnected from the site.
+  topics and statistics; entries can be edited, with history and trash. On a tablet the
+  entry opens next to the list. The APK is among the
+  [releases](https://github.com/Indr1d-C0ld/Snippet/releases). A phone is connected with a
+  single-use code and disconnected from the site.
 
   ![The Android app: Today, the diary, an entry with two photos, writing with mood and place](app-android/schermate/telefono.webp)
 
   ![In the app: search, calendar, statistics](app-android/schermate/ritrovare.webp)
+
+  ![The app on a tablet: the diary on the left, the open entry on the right](app-android/schermate/tablet.webp)
 
 - **Access log**, successes and failures, kept for a year; remembered devices can be
   disconnected one by one or all together. Changing passkeys, codes or password
