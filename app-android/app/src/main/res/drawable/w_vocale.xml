@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget. Scritto da strumenti/icone.py -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp" android:height="32dp" android:viewportWidth="16" android:viewportHeight="16">
+    <path android:fillColor="@color/inchiostro" android:pathData="M6,1h4v1h-4zM5,2h1v1h-1zM10,2h1v1h-1zM5,3h1v1h-1zM10,3h1v1h-1zM5,4h1v1h-1zM10,4h1v1h-1zM5,5h1v1h-1zM10,5h1v1h-1zM5,6h1v1h-1zM10,6h1v1h-1zM3,7h1v1h-1zM5,7h1v1h-1zM10,7h1v1h-1zM12,7h1v1h-1zM3,8h1v1h-1zM5,8h1v1h-1zM10,8h1v1h-1zM12,8h1v1h-1zM3,9h1v1h-1zM6,9h4v1h-4zM12,9h1v1h-1zM3,10h2v1h-2zM11,10h2v1h-2zM5,11h6v1h-6zM7,12h2v1h-2zM7,13h2v1h-2zM5,14h6v1h-6z" />
+    <path android:fillColor="@color/mezzo" android:pathData="M6,2h2v1h-2zM6,3h2v1h-2zM6,4h2v1h-2zM6,5h2v1h-2zM6,6h2v1h-2zM6,7h2v1h-2zM6,8h2v1h-2z" />
+    <path android:fillColor="@color/rosso" android:pathData="M8,2h2v1h-2zM8,3h2v1h-2zM8,4h2v1h-2zM8,5h2v1h-2zM8,6h2v1h-2zM8,7h2v1h-2zM8,8h2v1h-2z" />
+</vector>

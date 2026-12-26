@@ -49,7 +49,7 @@ class Modello(app: Application) : AndroidViewModel(app) {
 
     /** Le operazioni che un'attivita' deve lanciare: scelta di foto e file, scatto, microfono. */
     val richieste = Channel<Richiesta>(Channel.BUFFERED)
-    enum class Richiesta { FOTO, FILE, SCATTO, MICROFONO, SBLOCCA, ATTIVA_BLOCCO }
+    enum class Richiesta { FOTO, FILE, SCATTO, MICROFONO, SBLOCCA, ATTIVA_BLOCCO, POSIZIONE, AVVISI }
 
     init {
         api.alloScollegamento = { viewModelScope.launch { azzera(); collegato = false; accesso = "Questo telefono è stato scollegato dal sito. Le voci non inviate sono ancora qui." } }
@@ -57,8 +57,9 @@ class Modello(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) { magazzino.orfani() }
             ricarica(); ripesca()
             launch { magazzino.cambi.collect { ricarica() } }
+            launch { Vocale.pronte.drop(1).collect { ripesca(false) } }
             // arrivata al diario, da qui o dall'invio in sottofondo
-            Coda.arrivi.drop(1).collect { leggiOggi(); if (voci.isNotEmpty()) leggiDiario(sopra = true) }
+            Coda.arrivi.drop(1).collect { postiLetti = false; leggiOggi(); if (voci.isNotEmpty()) leggiDiario(sopra = true) }
         }
     }
 
@@ -74,13 +75,37 @@ class Modello(app: Application) : AndroidViewModel(app) {
     /* ------------------------------------------------------------ blocco */
 
     private var uscita = 0L
-    fun nascosta() { uscita = SystemClock.elapsedRealtime(); if (registra != null) fermaVocale() }
+    fun nascosta() { uscita = SystemClock.elapsedRealtime() }
     fun mostrata() {
         if (Preferenze.blocco && uscita > 0 && SystemClock.elapsedRealtime() - uscita >= Preferenze.attesaBlocco * 1000L) bloccata = true
         uscita = 0
         if (collegato && avviato) risveglio()
     }
-    fun sbloccata() { bloccata = false; if (collegato && avviato) risveglio() }
+    fun sbloccata() { bloccata = false; if (collegato && avviato) risveglio(); dopoLoSblocco?.invoke(); dopoLoSblocco = null }
+
+    /** Quello che si e' chiesto da fuori e che ha senso solo ad app aperta. */
+    private var dopoLoSblocco: (() -> Unit)? = null
+    private fun quandoSiPuo(f: () -> Unit) { if (bloccata) dopoLoSblocco = f else f() }
+
+    fun arrivo(a: Apertura, domanda: String?) {
+        if (!avviato) return
+        when (a) {
+            Apertura.OGGI -> { pila.clear(); scheda = Scheda.OGGI; inCima++; if (collegato) leggiOggi() }
+            Apertura.SCRIVI -> if (domanda.isNullOrBlank()) vai(Scheda.SCRIVI) else rispondi(domanda)
+            Apertura.SCATTA -> { vai(Scheda.SCRIVI); quandoSiPuo { richieste.trySend(Richiesta.SCATTO) } }
+        }
+    }
+
+    /** Da «Condividi». Si copia subito, anche ad app chiusa a chiave: il permesso di leggere quei file dura poco. */
+    fun ricevi(testo: String, titolo: String, uri: List<Uri>) {
+        val aveva = !bozza.vuota || bozza.titolo.isNotBlank()
+        val t = accoda(bozza.testo, testo)
+        // il titolo di una pagina gia' ripetuto nel testo non serve due volte
+        scrivi(testo = t, titolo = bozza.titolo.ifBlank { titolo.replace("\n", " ").trim().take(200).takeIf { it.isNotEmpty() && !testo.contains(it) } ?: "" })
+        aggiungi(uri, true)
+        vai(Scheda.SCRIVI)
+        if (aveva) avvisa("Aggiunto alla bozza che avevi già")
+    }
 
     private fun risveglio() {
         spedisci()
@@ -114,9 +139,11 @@ class Modello(app: Application) : AndroidViewModel(app) {
 
     fun scollega() = viewModelScope.launch {
         bozzaInCorso?.cancelAndJoin()
+        Vocale.ferma(ctx, false)
         api.scollega()
-        withContext(Dispatchers.IO) { magazzino.tutto(); File(ctx.cacheDir, "allegati").deleteRecursively() }
+        withContext(Dispatchers.IO) { magazzino.tutto(); Meta.entries.forEach { m -> magazzino.cartella(m.cartella).deleteRecursively() }; File(ctx.cacheDir, "allegati").deleteRecursively() }
         Preferenze.blocco(false); Preferenze.copia(Copia.NO); Preferenze.avviato = false
+        promemoria(-1); ricordi(-1); posti = emptyList(); postiLetti = false
         azzera(); bozza = magazzino.bozza(); avviato = false; collegato = false; accesso = null
     }
 
@@ -271,6 +298,45 @@ class Modello(app: Application) : AndroidViewModel(app) {
 
     fun scrivi(testo: String = bozza.testo, titolo: String = bozza.titolo) { bozza = bozza.copy(testo = testo, titolo = titolo); fissaBozza(400) }
 
+    fun umore(n: Int) { bozza = bozza.copy(umore = if (bozza.umore == n) 0 else n); fissaBozza() }
+    fun luogo(s: String) { bozza = bozza.copy(luogo = s); fissaBozza() }
+
+    /** I luoghi gia' usati, per proporli e per riconoscerli dalla posizione. */
+    var posti by mutableStateOf<List<Luogo>>(emptyList()); private set
+    private var postiLetti = false
+    fun leggiPosti() {
+        if (postiLetti) return
+        viewModelScope.launch {
+            val tieni = Preferenze.copia != Copia.NO
+            try {
+                val j = api.leggi("places")
+                if (tieni) withContext(Dispatchers.IO) { magazzino.copia("luoghi", j) }
+                posti = luoghi(j); postiLetti = true
+            } catch (_: ApiErrore) { if (tieni) withContext(Dispatchers.IO) { magazzino.copia("luoghi") }?.let { posti = luoghi(it.first) } }   // un server piu' vecchio non li da': si scrivono a mano
+        }
+    }
+
+    /** null = ferma, "" = la sto cercando, altrimenti che cosa non va. */
+    var cerca by mutableStateOf<String?>(null)
+    var trovata by mutableStateOf<Pair<Double, Double>?>(null)
+    private var cercando: Job? = null
+    fun trova() {
+        cercando?.cancel(); cerca = ""
+        cercando = viewModelScope.launch {
+            val l = posizione(ctx)
+            // approssimativa vuol dire chilometri: segnerebbe un posto dove non si e' stati
+            cerca = when { l == null -> "Non trovo la posizione. Scrivi il nome del luogo."; l.accuracy > PRECISA -> "La posizione è troppo approssimativa. Scrivi il nome del luogo."; else -> { trovata = l.latitude to l.longitude; null } }
+        }
+    }
+    fun smettiDiCercare() { cercando?.cancel(); cerca = null; trovata = null }
+
+    var promemoria by mutableIntStateOf(Preferenze.promemoria); private set
+    var ricordi by mutableIntStateOf(Preferenze.ricordi); private set
+    fun promemoria(m: Int) { Preferenze.promemoria = m; promemoria = m; Sveglia.punta(ctx) }
+    fun ricordi(m: Int) { Preferenze.ricordi = m; ricordi = m; Sveglia.punta(ctx) }
+    /** Da fare quando le notifiche sono permesse. */
+    var conAvvisi: (() -> Unit)? = null
+
     /** La bozza va sul telefono poco dopo l'ultima battuta. */
     private fun fissaBozza(attesa: Long = 0) {
         bozzaInCorso?.cancel()
@@ -379,32 +445,28 @@ class Modello(app: Application) : AndroidViewModel(app) {
 
     /* ------------------------------------------------------------ vocali */
 
-    var registra by mutableStateOf<Registratore?>(null); private set
+    /** La registrazione per la bozza. Quella al volo ha il suo pannello. */
+    val registra: Registratore? get() = Vocale.corrente.takeIf { Vocale.meta == Meta.BOZZA }
 
     fun avviaVocale() {
-        if (registra != null) return
+        if (Vocale.corrente != null) { if (registra == null) avvisa("C'è già un vocale in corso: finiscilo dalla notifica."); return }
         if (bozza.allegati.size >= Preferenze.maxQuanti) { avvisa("Il massimo è ${Preferenze.maxQuanti} allegati per voce."); return }
-        registra = try { Registratore(ctx, magazzino.cartella("registrazioni")) } catch (e: Exception) { avvisa("Il microfono non risponde."); null }
+        if (!Vocale.avvia(ctx, Meta.BOZZA)) avvisa("Il microfono non risponde.")
     }
 
-    fun fermaVocale(tieni: Boolean = true) {
-        val r = registra ?: return
-        registra = null
-        val buona = r.ferma()
-        if (!tieni) { r.file.delete(); return }
-        if (!buona) { r.file.delete(); avvisa("Registrazione troppo breve."); return }
-        viewModelScope.launch { accogli(r.file, r.secondi) }
+    fun ferma(tieni: Boolean) = Vocale.ferma(ctx, tieni)
+
+    private val unaPesca = Mutex()
+
+    /** Le registrazioni finite vanno nella bozza. [vecchie]: le ha lasciate un avvio precedente, e si dice. */
+    private suspend fun ripesca(vecchie: Boolean = true) = unaPesca.withLock {
+        for (f in withContext(Dispatchers.IO) { Vocale.finite(ctx, Meta.BOZZA) }) { accogli(f); if (vecchie) avvisa("Ho ritrovato una registrazione: è nella bozza.") }
     }
 
-    private suspend fun accogli(f: File, secondi: Int) {
+    private suspend fun accogli(f: File) {
         aggiungendo++
         try {
-            val a = withContext(Dispatchers.IO) {
-                val o = magazzino.nuovoFile()
-                val n = Chiave.cifra(ctx).chiudiFile(f.inputStream(), o, Preferenze.maxFile)
-                AllegatoLocale(o.name, "vocale." + f.extension, if (f.extension == "ogg") "audio/ogg" else "audio/mp4", true, n, secondi)
-            }
-            attacca(a)
+            attacca(withContext(Dispatchers.IO) { Vocale.chiudi(ctx, f) })
             withContext(Dispatchers.IO) { unaBozza.withLock { magazzino.salva(bozza) } }
             f.delete()   // solo ora: la copia cifrata e' nella bozza
         } catch (_: TroppoGrande) { avvisa("La registrazione supera il massimo di ${peso(Preferenze.maxFile)}."); f.delete() }
@@ -412,11 +474,5 @@ class Modello(app: Application) : AndroidViewModel(app) {
         finally { aggiungendo-- }
     }
 
-    /** Registrazioni rimaste a meta' perche' l'app si e' chiusa: si ritrova quello che era gia' stato detto. */
-    private suspend fun ripesca() {
-        val f = withContext(Dispatchers.IO) { magazzino.cartella("registrazioni").listFiles()?.sortedBy { it.lastModified() } ?: emptyList() }
-        for (x in f) if (x.length() < 2000) x.delete() else { accogli(x, 0); avvisa("Ho ritrovato una registrazione: è nella bozza.") }
-    }
-
-    override fun onCleared() { registra?.ferma(); api.alloScollegamento = null }
+    override fun onCleared() { api.alloScollegamento = null }
 }

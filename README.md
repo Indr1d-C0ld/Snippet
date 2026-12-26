@@ -101,10 +101,11 @@ Ispirato per molte meccaniche a [RSSIntel](https://github.com/Indr1d-C0ld/RSSInt
 - **Doppio passo** facoltativo: con la password serve anche una passkey o uno dei
   dieci **codici di recupero**, validi una volta sola.
 - **[App Android](app-android/README.md)** (in preparazione): legge e scrive, con foto
-  e vocali, anche senza rete, e si blocca con l'impronta. Un telefono si collega con
+  e vocali, anche senza rete, e si blocca con l'impronta. Registra a schermo spento,
+  parte dalla tendina o da un widget e, se si vuole, ricorda di scrivere. Un telefono si collega con
   un codice a uso singolo e si scollega dal sito.
 
-  ![L'app Android: Oggi, il diario, una voce con due foto, la scrittura con un vocale e una foto](app-android/schermate/telefono.webp)
+  ![L'app Android: Oggi, il diario, una voce con due foto, la scrittura con umore e luogo](app-android/schermate/telefono.webp)
 
 - **Registro degli accessi**, riusciti e falliti, tenuto un anno; dispositivi
   ricordati da disconnettere uno per uno o tutti insieme. Per cambiare passkey,

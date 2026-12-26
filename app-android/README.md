@@ -3,7 +3,7 @@
 App nativa per il proprio [Snippet](../README.md): si scrive, si allegano foto e
 vocali e si rilegge il diario, anche quando manca la rete.
 
-**In preparazione (0.1.0), circa 4 MB.** Per ora si legge e si scrive. Ricerca, calendario, tag,
+**In preparazione (0.2.0), circa 4 MB.** Si legge, si scrive e si registra. Ricerca, calendario, tag,
 modifica e cestino sono sul sito. Serve Snippet 1.1.0 o successivo sul server.
 
 Kotlin e Jetpack Compose, Android 9 o successivo. Nessun servizio esterno: l'app
@@ -11,6 +11,8 @@ parla soltanto con l'indirizzo che le si dà, in HTTPS. Niente Firebase, niente
 statistiche, niente pubblicità.
 
 ![Oggi, il diario, una voce, la scrittura](schermate/telefono.webp)
+
+![Umore e luogo, il vocale al volo, gli avvisi](schermate/fuori.webp)
 
 ## Che cosa fa
 
@@ -20,8 +22,18 @@ statistiche, niente pubblicità.
 - **Oggi**: ciò che si è scritto, la domanda del giorno, i ricordi, le voci fissate.
 - **Diario** da scorrere, con testo e foto. Dentro una voce: audio e video, documenti,
   note e voci vicine.
-- **Scrivi**: titolo se si vuole, testo, vocali, scatti, foto e file. La bozza si salva
-  mentre si scrive e resta anche se l'app si chiude.
+- **Scrivi**: titolo se si vuole, testo, vocali, scatti, foto e file, umore e luogo. La
+  bozza si salva mentre si scrive e resta anche se l'app si chiude.
+- **Vocale a schermo spento.** La registrazione va avanti con lo schermo spento o con
+  un'altra app davanti; si finisce anche dalla notifica.
+- **Vocale al volo** dalla tendina, dal widget o tenendo premuta l'icona dell'app: si
+  parla, si tocca «Fatto» e il vocale parte da solo per il diario, senza passare dalla
+  bozza. Tendina e widget si aggiungono da «Altro».
+- **Luogo**: un nome, fra quelli già usati o nuovo. «Dove sono» aggiunge il punto e
+  riconosce i luoghi già usati entro 200 metri.
+- **Condividi** da un'altra app: testo, link, foto e documenti finiscono nella bozza.
+- **Avvisi**, spenti finché non si accendono: un promemoria all'ora scelta, con la domanda
+  del giorno, che tace se si è già scritto; i ricordi dei mesi e degli anni passati.
 - **Scrivere senza rete.** La voce va prima sul telefono, poi parte, anche ad app chiusa.
   Ha la data di quando la si è salvata, e un invio ripetuto non crea doppioni. Se il
   server la rifiuta, l'app dice perché e permette di correggerla.
@@ -55,6 +67,23 @@ Tre limiti da conoscere:
   copia si cancella al primo contatto con il server; le voci non inviate restano, e
   partono quando ci si ricollega.
 
+## Permessi
+
+Si chiedono solo quando servono; anche negandoli l'app funziona.
+
+| | |
+|---|---|
+| Microfono | per i vocali |
+| Posizione precisa | solo quando si tocca «Dove sono», mai in sottofondo. La chiede ad Android, senza servizi di Google; parte solo salvando la voce |
+| Notifiche | registrazione in corso, avvisi, voci che il diario non ha accettato |
+
+Le notifiche e il widget non mostrano mai il testo di una voce. Il vocale al volo non
+chiede lo sblocco di Snippet: chi ha in mano il telefono sbloccato può aggiungere un
+vocale, non leggere il diario.
+
+Gli avvisi possono tardare di qualche minuto, o di più se il telefono è fermo da ore:
+l'app non chiede il permesso delle sveglie esatte.
+
 ## Compilare
 
 Servono JDK 21 e Android SDK (piattaforma 37, build-tools).
@@ -84,6 +113,9 @@ nell'app: `python3 strumenti/icone.py`.
 | `Cifra.kt` · `Base.kt` | cifratura, chiave, preferenze, date |
 | `Magazzino.kt` | archivio sul telefono: copia, bozza, coda |
 | `Postino.kt` | invio delle voci in attesa, copia del diario |
+| `Vocale.kt` | registrazione, vocale al volo, tendina |
+| `Avvisi.kt` | notifiche, promemoria, widget |
+| `Dintorni.kt` | posizione |
 | `Modello.kt` | stato dell'app |
 | `Testo.kt` | il Markdown leggero, con le regole del sito |
 | `Schermate.kt` · `Scrivi.kt` · `Media.kt` · `Ui.kt` · `Tema.kt` | interfaccia |

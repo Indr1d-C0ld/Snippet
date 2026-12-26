@@ -105,6 +105,10 @@ object Preferenze {
     var server: String get() = p.getString("server", null) ?: BuildConfig.SERVER; set(v) = testo("server", v)
     var utente: String get() = p.getString("utente", "")!!; set(v) = testo("utente", v)
     var dispositivo: String get() = p.getString("dispositivo", "")!!; set(v) = testo("dispositivo", v)
+    /** Minuti dopo mezzanotte; -1 = spento. */
+    var promemoria: Int get() = p.getInt("promemoria", -1); set(v) = p.edit().putInt("promemoria", v).apply()
+    var ricordi: Int get() = p.getInt("ricordi", -1); set(v) = p.edit().putInt("ricordi", v).apply()
+    var chiestiAvvisi: Boolean get() = p.getBoolean("chiestiAvvisi", false); set(v) = p.edit().putBoolean("chiestiAvvisi", v).apply()
     var ultimaCopia: Long get() = p.getLong("ultimaCopia", 0); set(v) = p.edit().putLong("ultimaCopia", v).apply()
     var ultimaCompleta: Long get() = p.getLong("ultimaCompleta", 0); set(v) = p.edit().putLong("ultimaCompleta", v).apply()
 

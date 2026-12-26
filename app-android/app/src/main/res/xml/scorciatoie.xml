@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="vocale" android:icon="@drawable/s_vocale" android:shortcutShortLabel="@string/vocale" android:shortcutLongLabel="@string/vocale_lungo">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="io.github.indr1dc0ld.snippet" android:targetClass="io.github.indr1dc0ld.snippet.Pannello" />
+    </shortcut>
+    <shortcut android:shortcutId="scrivi" android:icon="@drawable/s_scrivi" android:shortcutShortLabel="@string/scrivi" android:shortcutLongLabel="@string/scrivi_lungo">
+        <intent android:action="io.github.indr1dc0ld.snippet.SCRIVI" android:targetPackage="io.github.indr1dc0ld.snippet" android:targetClass="io.github.indr1dc0ld.snippet.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="scatta" android:icon="@drawable/s_scatta" android:shortcutShortLabel="@string/scatta" android:shortcutLongLabel="@string/scatta_lungo">
+        <intent android:action="io.github.indr1dc0ld.snippet.SCATTA" android:targetPackage="io.github.indr1dc0ld.snippet" android:targetClass="io.github.indr1dc0ld.snippet.MainActivity" />
+    </shortcut>
+</shortcuts>

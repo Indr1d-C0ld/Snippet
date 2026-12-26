@@ -1,1 +1,10 @@
-<resources><color name="carta">#FBFCFD</color></resources>
+<!-- «Quaderno», come Tema.kt: servono a widget e notifiche, che Android disegna fuori dall'app. -->
+<resources>
+    <color name="carta">#FBFCFD</color>
+    <color name="foglio">#FFFFFF</color>
+    <color name="inchiostro">#1A2350</color>
+    <color name="tenue">#56648A</color>
+    <color name="riga">#C6D3EA</color>
+    <color name="rosso">#C4213D</color>
+    <color name="mezzo">#731A2350</color>
+</resources>

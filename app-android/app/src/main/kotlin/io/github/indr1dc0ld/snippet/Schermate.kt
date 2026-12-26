@@ -29,9 +29,12 @@ import java.time.LocalDate
 @Composable
 fun SchermataBlocco(vm: Modello) = Column(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
     Ico("blocco", lato = 64.dp)
+    val guardia = androidx.compose.ui.platform.LocalContext.current.getSystemService(android.app.KeyguardManager::class.java)
+    var sicuro by remember { mutableStateOf(guardia.isDeviceSecure) }
     Text("Snippet è chiuso", Modifier.padding(top = 20.dp, bottom = 20.dp).semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
-    Tasto("Apri", icona = "chiave", pieno = true) { vm.richieste.trySend(Modello.Richiesta.SBLOCCA) }
-    Text("Con impronta, volto o PIN del telefono.", Modifier.padding(top = 16.dp), color = LocalTema.current.tenue, style = MaterialTheme.typography.bodySmall)
+    Tasto("Apri", icona = "chiave", pieno = true) { sicuro = guardia.isDeviceSecure; vm.richieste.trySend(Modello.Richiesta.SBLOCCA) }
+    Text(if (sicuro) "Con impronta, volto o PIN del telefono." else "Questo telefono non ha più un blocco schermo. Rimettilo dalle impostazioni di Android, poi tocca «Apri».",
+        Modifier.padding(top = 16.dp), color = LocalTema.current.let { if (sicuro) it.tenue else it.rosso }, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -101,6 +104,44 @@ private fun SceltaCopia(vm: Modello) {
     Text("La copia è cifrata, resta fuori dai backup di Android e si cancella scollegando il telefono.", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = LocalTema.current.tenue)
 }
 
+@Composable
+private fun SceltaAvvisi(vm: Modello) {
+    Titoletto("Avvisi", "oggi")
+    Avviso(vm, "Promemoria per scrivere", "Con la domanda del giorno. Tace se hai già scritto", vm.promemoria, 21 * 60) { vm.promemoria(it) }
+    Avviso(vm, "Ricordi", "Se in questo giorno, negli anni o nei mesi scorsi, avevi scritto", vm.ricordi, 9 * 60) { vm.ricordi(it) }
+    Text("Le notifiche non mostrano mai il testo di una voce. Possono tardare di qualche minuto, o di più se il telefono è fermo da ore.", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = LocalTema.current.tenue)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Avviso(vm: Modello, nome: String, descr: String, minuti: Int, inizio: Int, cambia: (Int) -> Unit) {
+    val t = LocalTema.current
+    var sceglie by remember { mutableStateOf(false) }
+    Interruttore(nome, descr, minuti >= 0) { if (it) { vm.conAvvisi = { cambia(inizio) }; vm.richieste.trySend(Modello.Richiesta.AVVISI) } else cambia(-1) }
+    if (minuti >= 0) TextButton({ sceglie = true }, Modifier.padding(start = 4.dp)) { Text("Alle %02d:%02d, cambia ora".format(minuti / 60, minuti % 60), color = t.link) }
+    if (sceglie) {
+        val s = rememberTimePickerState(minuti / 60, minuti % 60, true)
+        AlertDialog({ sceglie = false }, { TextButton({ sceglie = false; cambia(s.hour * 60 + s.minute) }) { Text("Fatto", color = t.rosso) } }, dismissButton = { TextButton({ sceglie = false }) { Text("Annulla", color = t.link) } },
+            title = { Text(nome, style = MaterialTheme.typography.headlineSmall) }, text = { Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), Alignment.Center) { TimePicker(s, colors = TimePickerDefaults.colors(
+                clockDialColor = t.riga.copy(alpha = .4f), selectorColor = t.rosso, clockDialSelectedContentColor = t.suRosso, timeSelectorSelectedContainerColor = t.riga, timeSelectorSelectedContentColor = t.inchiostro, timeSelectorUnselectedContainerColor = t.riga.copy(alpha = .4f))) } })
+    }
+}
+
+/** Come arrivare al vocale senza aprire l'app. */
+@Composable
+private fun Dintorni() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    Titoletto("Vocale al volo", "vocale")
+    Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+        Text("Un tocco dalla tendina o dalla schermata iniziale, e il vocale va dritto nel diario. Non chiede lo sblocco di Snippet, perché non mostra niente.", style = MaterialTheme.typography.bodySmall, color = LocalTema.current.tenue)
+        if (android.os.Build.VERSION.SDK_INT >= 33) Tasto("Aggiungi alla tendina", Modifier.fillMaxWidth(), "vocale") {
+            ctx.getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(Tendina.nome(ctx), "Vocale", android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.n_vocale), ctx.mainExecutor) { }
+        }
+        val w = android.appwidget.AppWidgetManager.getInstance(ctx)
+        if (w.isRequestPinAppWidgetSupported) Tasto("Aggiungi il widget", Modifier.fillMaxWidth(), "scrivi") { w.requestPinAppWidget(Riquadro.nome(ctx), null, null) }
+    }
+}
+
 /* ------------------------------------------------------------------ oggi */
 
 @Composable
@@ -155,9 +196,17 @@ private fun Riga(vm: Modello) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Ico("scrivi"); Spacer(Modifier.width(12.dp))
             if (vm.bozza.vuota) Text("Che cosa ti passa per la testa?", style = StileVoce, color = t.tenue)
-            else Column { Text("Bozza da finire", style = MaterialTheme.typography.labelMedium, color = t.rosso); Text(vm.bozza.testo.trim().ifEmpty { "${vm.bozza.allegati.size} allegati" }, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = StileVoce) }
+            else Column { Text("Bozza da finire", style = MaterialTheme.typography.labelMedium, color = t.rosso); Text(vm.bozza.testo.trim().ifEmpty { senzaTesto(vm.bozza) }, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = StileVoce) }
         }
     }
+}
+
+/** Che cosa c'e' in una voce senza parole. */
+fun senzaTesto(d: DaInviare): String = when {
+    d.allegati.size == 1 -> if (d.allegati[0].vocale) "Vocale" + (d.allegati[0].secondi.takeIf { it > 0 }?.let { ", ${durata(it)}" } ?: "") else "1 allegato"
+    d.allegati.isNotEmpty() -> "${d.allegati.size} allegati"
+    d.umore > 0 -> "Umore: ${MOODI[d.umore - 1]}"
+    else -> "Luogo: ${luogoDiviso(d.luogo).first.ifEmpty { d.luogo }}"
 }
 
 @Composable
@@ -170,7 +219,7 @@ private fun InAttesa(vm: Modello, d: DaInviare) {
             Ico(if (no) "chiudi" else "attesa", lato = 16.dp, colore = if (no) t.rosso else t.inchiostro); Spacer(Modifier.width(8.dp))
             Text(if (no) "Non accettata dal server" else if (vm.spedendo) "Sta partendo…" else "Sul telefono, in attesa di partire", style = MaterialTheme.typography.labelMedium, color = if (no) t.rosso else t.tenue)
         }
-        Text(d.titolo.ifBlank { d.testo.trim() }.ifBlank { if (d.allegati.size == 1) "1 allegato" else "${d.allegati.size} allegati" }, Modifier.padding(top = 6.dp), maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = StileVoce)
+        Text(d.titolo.ifBlank { d.testo.trim() }.ifBlank { senzaTesto(d) }, Modifier.padding(top = 6.dp), maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = StileVoce)
         if (no) {
             Text(d.motivo, Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Tasto("Correggi") { vm.correggi(d) }; Tasto("Riprova") { vm.riprova(d) }; TextButton({ chiede = true }) { Text("Elimina", color = t.rosso) } }
@@ -286,6 +335,8 @@ fun SchermataAltro(vm: Modello) {
         SceltaCopia(vm)
         if (Preferenze.copia != Copia.NO) Text("Occupa ${peso(peso)}" + (Preferenze.ultimaCopia.takeIf { it > 0 }?.let { ", aggiornata il ${dataCorta(it, Preferenze.fuso)} alle ${ora(it, Preferenze.fuso)}" } ?: ""),
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+        SceltaAvvisi(vm)
+        Dintorni()
         Titoletto("Collegamento", "profilo")
         Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
             Text("${Preferenze.utente} su ${Preferenze.server.substringAfter("://")}")

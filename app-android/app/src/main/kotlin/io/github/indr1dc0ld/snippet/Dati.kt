@@ -68,18 +68,52 @@ data class DaInviare(
     val id: String, val stato: Stato, val testo: String, val titolo: String, val allegati: List<AllegatoLocale>,
     /** Quando la si e' salvata, in millisecondi: e' la data che avra' la voce. */
     val scritta: Long, val motivo: String = "",
+    /** Da 1 a 5; 0 = non indicato. */
+    val umore: Int = 0,
+    /** Un nome, delle coordinate, o «nome (lat, lon)», come nella direttiva !luogo. */
+    val luogo: String = "",
 ) {
-    val vuota get() = testo.isBlank() && allegati.isEmpty()
+    /** Come sul sito: anche il solo umore, o il solo luogo, e' una voce. */
+    val vuota get() = testo.isBlank() && allegati.isEmpty() && umore == 0 && luogo.isBlank()
 
-    fun json(): JSONObject = JSONObject().put("testo", testo).put("titolo", titolo).put("motivo", motivo)
+    fun json(): JSONObject = JSONObject().put("testo", testo).put("titolo", titolo).put("motivo", motivo).put("umore", umore).put("luogo", luogo)
         .put("allegati", JSONArray().also { a -> allegati.forEach { a.put(it.json()) } })
 
     companion object {
         fun da(id: String, stato: Stato, scritta: Long, j: JSONObject) = DaInviare(id, stato, j.str("testo"), j.str("titolo"),
             j.optJSONArray("allegati").oggetti().map { AllegatoLocale(it.str("file"), it.str("nome"), it.str("mime"), it.optBoolean("vocale"), it.optLong("byte"), it.optInt("secondi")) },
-            scritta, j.str("motivo"))
+            scritta, j.str("motivo"), j.optInt("umore"), j.str("luogo"))
     }
 }
+
+/** Quello che arriva da un'altra app va in fondo a cio' che c'e' gia'. */
+fun accoda(prima: String, dopo: String): String = listOf(prima.trimEnd(), dopo.trim()).filter { it.isNotEmpty() }.joinToString("\n\n")
+
+/** Un luogo gia' usato e i punti in cui lo e' stato. */
+class Luogo(val nome: String, val punti: List<Pair<Double, Double>>)
+
+fun luoghi(j: JSONObject): List<Luogo> = j.optJSONArray("places").oggetti().map { o ->
+    val p = o.optJSONArray("at") ?: JSONArray()
+    Luogo(o.str("name"), (0 until p.length()).mapNotNull { p.optJSONArray(it) }.map { it.optDouble(0) to it.optDouble(1) })
+}
+
+/** Metri fra due punti, con la stessa formula del sito. */
+fun metri(a: Double, b: Double, c: Double, d: Double): Double =
+    6371000 * Math.hypot(Math.toRadians(d - b) * Math.cos(Math.toRadians((a + c) / 2)), Math.toRadians(c - a))
+
+/** Il luogo gia' usato piu' vicino, entro [entro] metri. */
+fun vicino(l: List<Luogo>, lat: Double, lon: Double, entro: Double = 200.0): Luogo? =
+    l.flatMap { x -> x.punti.map { x to metri(lat, lon, it.first, it.second) } }.filter { it.second <= entro }.minByOrNull { it.second }?.first
+
+/** Come si scrive nella direttiva !luogo: «Casa (45.4642, 9.1900)». Quattro decimali, una decina di metri. */
+fun luogoScritto(nome: String, lat: Double, lon: Double): String {
+    val c = String.format(java.util.Locale.ROOT, "%.4f, %.4f", lat, lon)
+    return if (nome.isBlank()) c else "${nome.trim()} ($c)"
+}
+
+private val COORDINATE = Regex("^(.*?)\\s*\\(?\\s*(-?\\d{1,2}\\.\\d+\\s*,\\s*-?\\d{1,3}\\.\\d+)\\s*\\)?$")
+/** «Casa (45.4642, 9.1900)» -> «Casa» e le coordinate, che possono mancare. */
+fun luogoDiviso(s: String): Pair<String, String> = COORDINATE.find(s.trim())?.let { it.groupValues[1].trim() to it.groupValues[2] } ?: (s.trim() to "")
 
 /** Che cosa fare di un invio non riuscito. */
 enum class Esito { RIPROVA, RIFIUTATA, SCOLLEGATO }

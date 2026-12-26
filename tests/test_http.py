@@ -983,6 +983,21 @@ class App(unittest.TestCase):
         self.assertIn("pane di segale", e["text"])
         self.assertEqual(e["files"][0]["transcript"], "done")
 
+    def test_umore_e_luoghi(self):
+        j = self.tel("save", {"client_id": "luogo-1-xxxx", "body": "", "mood": "4", "place": "Baita (46.1234, 11.5678)"})[1]
+        self.assertEqual((j["entry"]["mood"], j["entry"]["place"]), (4, "Baita"), j)
+        # solo le coordinate, li' vicino: il nome lo riconosce il server
+        j = self.tel("save", {"client_id": "luogo-2-xxxx", "body": "Di nuovo qui", "place": "46.1235, 11.5679"})[1]
+        self.assertEqual(j["entry"]["place"], "Baita")
+        self.tel("save", {"client_id": "luogo-3-xxxx", "body": "Lontano", "place": "10.0000, 10.0000"})
+        r = self.tel("places")[1]
+        b = [p for p in r["places"] if p["name"] == "Baita"]
+        self.assertEqual(len(b), 1)
+        self.assertEqual((b[0]["n"], sorted(b[0]["at"])), (2, [[46.1234, 11.5678], [46.1235, 11.5679]]))
+        self.assertFalse([p for p in r["places"] if p["name"].startswith("10.0")])
+        self.assertEqual(r["near"], 200)
+        self.assertEqual(WEB("app.php?a=places")[0], 401)
+
     def test_diario_a_pagine(self):
         for i in range(5):                                                   # stesso istante: conta anche l'id
             self.tel("save", {"client_id": f"pagina-{i}-xxxx", "body": f"Pagina numero {i}", "written_at": "%d000" % (time.time() - 3600)})
@@ -1013,7 +1028,7 @@ class App(unittest.TestCase):
         v = db("PRAGMA data_version")
         with contextlib.closing(sqlite3.connect(TMP / "t.db")) as c:
             v = c.execute("PRAGMA data_version").fetchone()
-            for a in ("me", "today", "list"):
+            for a in ("me", "today", "list", "places"):
                 self.tel(a)
             self.assertEqual(c.execute("PRAGMA data_version").fetchone(), v)
 

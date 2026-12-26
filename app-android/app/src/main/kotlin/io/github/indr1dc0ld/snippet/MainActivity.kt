@@ -3,6 +3,8 @@ package io.github.indr1dc0ld.snippet
 import android.Manifest
 import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
+import android.content.ContentResolver
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -26,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
@@ -45,8 +48,38 @@ class MainActivity : FragmentActivity() {
         scatto = null
         if (bene) vm.aggiungi(listOf(uri(f)), true) { f.delete() } else f.delete()
     }
-    private val microfono = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) vm.avviaVocale() else vm.avvisa("Per registrare serve il permesso del microfono: si dà dalle impostazioni di Android.")
+    private val microfono = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (haMicrofono(this)) vm.avviaVocale() else vm.avvisa("Per registrare serve il permesso del microfono: si dà dalle impostazioni di Android.")
+    }
+
+    private val luogo = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        when {
+            it[Manifest.permission.ACCESS_FINE_LOCATION] == true -> vm.trova()
+            it[Manifest.permission.ACCESS_COARSE_LOCATION] == true -> vm.cerca = "Serve la posizione precisa: quella approssimativa sbaglia di chilometri. Oppure scrivi il nome."
+            else -> vm.cerca = "Senza permesso non posso cercare la posizione: scrivi il nome del luogo."
+        }
+    }
+    private val avvisi = registerForActivityResult(ActivityResultContracts.RequestPermission()) { avvisiPermessi() }
+    private fun avvisiPermessi() {
+        if (androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()) vm.conAvvisi?.invoke()
+        else vm.avvisa("Le notifiche di Snippet sono spente: si accendono dalle impostazioni di Android.")
+        vm.conAvvisi = null
+    }
+
+    /** Arrivato da fuori: si guarda a schermata pronta, quando si sa gia' se l'app e' chiusa a chiave. */
+    private var daFuori: Intent? = null
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); daFuori = intent }
+
+    private fun arrivo(i: Intent) {
+        Apertura.entries.find { it.azione == i.action }?.let { vm.arrivo(it, i.getStringExtra(Apertura.DOMANDA)?.take(200)); return }
+        if (i.action != Intent.ACTION_SEND && i.action != Intent.ACTION_SEND_MULTIPLE) return
+        val uri = if (i.action == Intent.ACTION_SEND) listOfNotNull(IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java))
+                  else IntentCompat.getParcelableArrayListExtra(i, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+        // solo file offerti da un'altra app: un percorso «file:» o un nostro indirizzo farebbero leggere i file di Snippet
+        val buoni = uri.filter { it.scheme == ContentResolver.SCHEME_CONTENT && it.authority?.substringAfterLast('@')?.startsWith(packageName) == false }
+        val testo = i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(200_000) ?: ""
+        if (testo.isBlank() && buoni.isEmpty()) { vm.avvisa("Non c'era niente che si potesse aggiungere al diario."); return }
+        vm.ricevi(testo, i.getStringExtra(Intent.EXTRA_SUBJECT) ?: "", buoni)
     }
 
     private fun uri(f: File): Uri = FileProvider.getUriForFile(this, "$packageName.file", f)
@@ -54,6 +87,8 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         scatto = savedInstanceState?.getString("scatto")
+        // un'attivita' ricreata, o riaperta dalle recenti, si riporta dietro l'intento gia' usato
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) daFuori = intent
         enableEdgeToEdge()
         // fra le app recenti si vede un foglio vuoto
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false) else window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -61,8 +96,6 @@ class MainActivity : FragmentActivity() {
         setContent {
             val t = temaAttivo()
             LaunchedEffect(t) { WindowCompat.getInsetsController(window, window.decorView).apply { isAppearanceLightStatusBars = !t.scuro; isAppearanceLightNavigationBars = !t.scuro } }
-            val sveglio = vm.registra != null
-            LaunchedEffect(sveglio) { if (sveglio) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
             SnippetTema(t) {
                 Surface(Modifier.fillMaxSize(), color = t.carta) {
                     when {
@@ -77,9 +110,9 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); outState.putString("scatto", scatto) }
-    override fun onStart() { super.onStart(); vm.mostrata() }
-    override fun onResume() { super.onResume(); if (vm.bloccata) sblocca() }
-    override fun onStop() { vm.fissa(); if (!isChangingConfigurations) vm.nascosta(); super.onStop() }
+    override fun onStart() { super.onStart(); SnippetApp.visibile = true; Avvisi.visti(this); vm.mostrata() }
+    override fun onResume() { super.onResume(); daFuori?.let { daFuori = null; arrivo(it) }; if (vm.bloccata) sblocca() }
+    override fun onStop() { SnippetApp.visibile = false; vm.fissa(); if (!isChangingConfigurations) vm.nascosta(); super.onStop() }
 
     private fun esegui(r: Modello.Richiesta) {
         try {
@@ -90,9 +123,11 @@ class MainActivity : FragmentActivity() {
                     val f = File(File(cacheDir, "scatti").apply { mkdirs() }, "foto-${System.currentTimeMillis()}.jpg")
                     scatto = f.path; scatta.launch(uri(f))
                 }
-                Modello.Richiesta.MICROFONO ->
-                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.avviaVocale()
-                    else microfono.launch(Manifest.permission.RECORD_AUDIO)
+                Modello.Richiesta.MICROFONO -> permessiVocale(this).let { if (it.isEmpty()) vm.avviaVocale() else microfono.launch(it) }
+                Modello.Richiesta.POSIZIONE ->
+                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) vm.trova()
+                    else luogo.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                Modello.Richiesta.AVVISI -> if (Avvisi.permessi(this)) avvisiPermessi() else avvisi.launch(Manifest.permission.POST_NOTIFICATIONS)
                 Modello.Richiesta.SBLOCCA -> sblocca()
                 Modello.Richiesta.ATTIVA_BLOCCO ->
                     if (!sicuro()) vm.avvisa("Prima imposta un PIN, una sequenza o un'impronta nelle impostazioni di Android.")

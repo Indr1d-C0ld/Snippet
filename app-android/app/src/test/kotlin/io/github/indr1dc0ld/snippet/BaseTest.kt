@@ -96,4 +96,39 @@ class BaseTest {
         val (s, t) = estratto("parola ".repeat(50), 100)
         assertTrue(t && s.endsWith(" …") && s.length <= 102)
     }
+
+    @Test fun luoghiScrittiERiconosciuti() {
+        assertEquals("Casa (45.4642, 9.1900)", luogoScritto(" Casa ", 45.46421, 9.19))
+        assertEquals("-33.8600, 151.2100", luogoScritto("", -33.86, 151.21))
+        assertEquals("Casa" to "45.4642, 9.1900", luogoDiviso("Casa (45.4642, 9.1900)"))
+        assertEquals("" to "45.4642, 9.1900", luogoDiviso("45.4642, 9.1900"))
+        assertEquals("Via Roma 12, 3" to "", luogoDiviso("Via Roma 12, 3"))
+        val l = listOf(Luogo("Casa", listOf(45.4642 to 9.19)), Luogo("Bar", listOf(45.0 to 9.0, 45.4652 to 9.19)))
+        assertEquals("Casa", vicino(l, 45.4643, 9.19)?.nome)
+        assertEquals("Bar", vicino(l, 45.4651, 9.19)?.nome)
+        assertNull(vicino(l, 45.4700, 9.19))
+        assertEquals(111.2, metri(45.0, 9.0, 45.001, 9.0), .2)
+    }
+
+    @Test fun daAltreApp() {
+        assertEquals("a\n\nb", accoda("a \n", " b"))
+        assertEquals("b", accoda("", "b"))
+        assertEquals("a", accoda("a", "  "))
+    }
+
+    @Test fun prossimoAvviso() {
+        val z = java.time.ZoneId.of("Europe/Rome")
+        fun q(s: String) = java.time.LocalDateTime.parse(s).atZone(z)
+        assertEquals(q("2026-12-26T21:00"), prossima(21 * 60, q("2026-12-26T20:59")))
+        assertEquals(q("2026-12-27T21:00"), prossima(21 * 60, q("2026-12-26T21:00")))
+        assertEquals(q("2027-01-01T00:05"), prossima(5, q("2026-12-31T23:59")))
+        assertEquals(q("2026-03-29T03:30"), prossima(150, q("2026-03-29T01:00")))   // le 2:30 quel giorno non esistono
+    }
+
+    @Test fun ancheIlSoloUmoreEUnaVoce() {
+        val d = DaInviare("x", Stato.BOZZA, " ", "", emptyList(), 0)
+        assertTrue(d.vuota); assertFalse(d.copy(umore = 3).vuota); assertFalse(d.copy(luogo = "Casa").vuota)
+        val v = d.copy(umore = 2, luogo = "Casa (45.4642, 9.1900)")
+        assertEquals("Umore: giù", senzaTesto(v)); assertEquals("Luogo: Casa", senzaTesto(v.copy(umore = 0)))
+    }
 }

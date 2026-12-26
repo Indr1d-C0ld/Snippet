@@ -112,6 +112,7 @@ class Api private constructor(private val ctx: Context) {
         val corpo = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("client_id", d.id).addFormDataPart("body", d.testo).addFormDataPart("title", d.titolo)
             .addFormDataPart("written_at", "${d.scritta}")
+            .addFormDataPart("mood", if (d.umore in 1..5) "${d.umore}" else "").addFormDataPart("place", d.luogo)
         for (a in d.allegati) {
             val f = m.file(a)
             try { cifra.Lettore(f).use { check(it.lungo == a.byte) } } catch (_: Exception) { throw ApiErrore("file", 0, "«${a.nome}» non si legge più dal telefono.") }

@@ -107,10 +107,12 @@ by [RSSIntel](https://github.com/Indr1d-C0ld/RSSIntel).
 - Optional **second step**: along with the password you also need a passkey or one
   of ten **recovery codes**, each valid only once.
 - **[Android app](app-android/README.md)** (in progress, in Italian): reads and writes,
-  with photos and voice notes, even offline, and locks with your fingerprint. A phone
+  with photos and voice notes, even offline, and locks with your fingerprint. It records
+  with the screen off, starts from Quick Settings or a widget and, if you like, reminds
+  you to write. A phone
   is connected with a single-use code and disconnected from the site.
 
-  ![The Android app: Today, the diary, an entry with two photos, writing with a voice note and a photo](app-android/schermate/telefono.webp)
+  ![The Android app: Today, the diary, an entry with two photos, writing with mood and place](app-android/schermate/telefono.webp)
 
 - **Access log**, successes and failures, kept for a year; remembered devices can be
   disconnected one by one or all together. Changing passkeys, codes or password

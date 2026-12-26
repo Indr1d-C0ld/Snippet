@@ -1,1 +1,11 @@
-<resources><string name="app_name">Snippet</string></resources>
+<resources>
+    <string name="app_name">Snippet</string>
+    <string name="vocale">Vocale</string>
+    <string name="vocale_lungo">Registra un vocale</string>
+    <string name="scrivi">Scrivi</string>
+    <string name="scrivi_lungo">Scrivi nel diario</string>
+    <string name="scatta">Scatta</string>
+    <string name="scatta_lungo">Scatta una foto</string>
+    <string name="invito">Che cosa ti passa per la testa?</string>
+    <string name="riquadro">Scrivere, registrare o scattare senza passare dall\'app. Non mostra niente del diario.</string>
+</resources>

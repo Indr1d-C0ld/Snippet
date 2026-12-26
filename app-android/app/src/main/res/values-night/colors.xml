@@ -1,1 +1,9 @@
-<resources><color name="carta">#12162A</color></resources>
+<resources>
+    <color name="carta">#12162A</color>
+    <color name="foglio">#191F38</color>
+    <color name="inchiostro">#DFE5F8</color>
+    <color name="tenue">#9BA7CD</color>
+    <color name="riga">#303A60</color>
+    <color name="rosso">#FF8595</color>
+    <color name="mezzo">#73DFE5F8</color>
+</resources>

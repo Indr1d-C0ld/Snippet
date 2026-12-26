@@ -5,8 +5,8 @@ serve un intervento a mano, il secondo per le novità, il terzo per le correzion
 
 ## 1.1.0 (non ancora pubblicata) — L'app Android
 
-Le prime due tappe dell'app: l'ingresso sul server e una prima versione, 0.1.0,
-che legge e scrive. Schema del database dalla versione 11 alla 12, con la solita copia prima di
+Le prime tre tappe dell'app: l'ingresso sul server, la 0.1.0 che legge e scrive, la
+0.2.0 con quello che il browser non fa. Schema del database dalla versione 11 alla 12, con la solita copia prima di
 migrare. Il bot non cambia.
 
 ### Nuovo
@@ -14,6 +14,9 @@ migrare. Il bot non cambia.
   di una voce con foto, audio, video e documenti; scrittura con vocali, scatti, foto e
   file. Ciò che si scrive senza rete parte da solo quando la rete torna. Se si vuole,
   blocco con impronta o PIN e copia cifrata del diario da leggere senza rete.
+- App 0.2.0: registrazione a schermo spento; vocale al volo da tendina, widget e
+  scorciatoie; «Condividi» da altre app; umore e luogo; promemoria e ricordi, da accendere.
+  Con l'app bloccata su un telefono rimasto senza PIN, ora si spiega come riaprirla.
 - `webapp/app.php`: API per l'app, con un gettone per ogni telefono. Il server ne
   conserva solo l'impronta.
 - In **Accesso e sicurezza**, la scheda «App Android»: un codice a uso singolo per

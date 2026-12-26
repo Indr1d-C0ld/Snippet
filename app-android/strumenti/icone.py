@@ -243,10 +243,10 @@ def tracciato(r, segni, x0, y0, lato):
             out.append(f"M{x0 + m.start() * lato},{y0 + y * lato}h{len(m[0]) * lato}v{lato}h-{len(m[0]) * lato}z")
     return "".join(out)
 
-def vettore(nome, strati, commento, lato=108):
+def vettore(nome, strati, commento, lato=108, dp=None):
     corpo = "".join(f'    <path android:fillColor="{c}" android:pathData="{d}" />\n' for c, d in strati)
     (RES / f"drawable/{nome}.xml").write_text(f'<?xml version="1.0" encoding="utf-8"?>\n<!-- {commento} Scritto da strumenti/icone.py -->\n'
-        f'<vector xmlns:android="http://schemas.android.com/apk/res/android"\n    android:width="{lato}dp" android:height="{lato}dp" android:viewportWidth="{lato}" android:viewportHeight="{lato}">\n{corpo}</vector>\n')
+        f'<vector xmlns:android="http://schemas.android.com/apk/res/android"\n    android:width="{dp or lato}dp" android:height="{dp or lato}dp" android:viewportWidth="{lato}" android:viewportHeight="{lato}">\n{corpo}</vector>\n')
 
 d, L = icone["diario"], 4          # 64 dp al centro di 108: dentro la zona sicura
 o = (108 - 16 * L) // 2
@@ -255,4 +255,11 @@ vettore("ic_launcher_foreground", [("#1A2350", tracciato(d, "#", o, o, L)), ("#A
 vettore("ic_launcher_monocromo", [("#FFFFFF", tracciato(d, "#+", o, o, L))], "Per le icone a tema.")
 (RES / "mipmap-anydpi-v26/ic_launcher.xml").write_text('<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
     '    <background android:drawable="@drawable/ic_launcher_background" />\n    <foreground android:drawable="@drawable/ic_launcher_foreground" />\n    <monochrome android:drawable="@drawable/ic_launcher_monocromo" />\n</adaptive-icon>\n')
+
+# fuori dall'app: widget e scorciatoie (coi colori di values/colors.xml), tendina e notifiche (una tinta sola)
+for n in ("vocale", "scatta", "scrivi"):
+    vettore("w_" + n, [("@color/inchiostro", tracciato(icone[n], "#", 0, 0, 1)), ("@color/mezzo", tracciato(icone[n], "o", 0, 0, 1)), ("@color/rosso", tracciato(icone[n], "+", 0, 0, 1))], "Widget.", 16, 32)
+    vettore("s_" + n, [("#FBFCFD", "M0,0h108v108h-108z"), ("#1A2350", tracciato(icone[n], "#", 30, 30, 3)), ("#A6B4D6", tracciato(icone[n], "o", 30, 30, 3)), ("#C4213D", tracciato(icone[n], "+", 30, 30, 3))], "Scorciatoia.", 108, 48)
+for n in ("vocale", "diario"):
+    vettore("n_" + n, [("#FFFFFF", tracciato(icone[n], "#+", 4, 4, 1))], "Tendina e notifiche.", 24)
 print(len(icone), "icone")

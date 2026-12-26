@@ -15,9 +15,12 @@ class SnippetApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Preferenze.avvia(this)
+        Vocale.raccogli(this)
         // aperti in chiaro per un'altra app, o rimasti a meta': non devono sopravvivere all'app
         for (c in listOf("aperti", "scatti", "allegati")) File(cacheDir, c).deleteRecursively()
     }
+
+    companion object { /** C'e' una schermata dell'app davanti: le notifiche tacciono. */ @Volatile var visibile = false }
 }
 
 /** Le voci in attesa partono da qui: subito con l'app aperta, altrimenti quando Android trova la rete. */
@@ -60,8 +63,19 @@ class Postino(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
             return try { Api.di(applicationContext).trascrivi(slug); Result.success() }
                    catch (e: ApiErrore) { if (e.codice != "auth" && e.codice != "missing" && runAttemptCount < 4) Result.retry() else Result.failure() }
         }
-        val e = Coda.invia(applicationContext).errore
-        if (e != null) return if (e.codice == "auth") Result.success() else Result.retry()
+        val giorno = inputData.getString("ricordi")
+        if (giorno != null) {
+            if (giorno != "${java.time.LocalDate.now()}") return Result.success()   // la rete e' arrivata troppo tardi
+            return try { Avvisi.ricordo(applicationContext); Result.success() } catch (e: ApiErrore) { if (e.codice != "auth" && runAttemptCount < 4) Result.retry() else Result.success() }
+        }
+        val g = Coda.invia(applicationContext); val e = g.errore
+        if (g.rifiutate > 0 && !SnippetApp.visibile) Avvisi.rifiutata(applicationContext, g.rifiutate)
+        if (e != null) {
+            if (e.codice != "auth") return Result.retry()
+            val n = Magazzino.di(applicationContext).coda(Stato.ATTESA).size
+            if (n > 0 && !SnippetApp.visibile) Avvisi.scollegato(applicationContext, n)
+            return Result.success()
+        }
         return Result.success()
     }
 
@@ -70,6 +84,10 @@ class Postino(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
 
         fun invia(ctx: Context) = WorkManager.getInstance(ctx).enqueueUniqueWork("coda", ExistingWorkPolicy.APPEND_OR_REPLACE,
             OneTimeWorkRequestBuilder<Postino>().setConstraints(rete).setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS).build())
+
+        fun ricordi(ctx: Context) = WorkManager.getInstance(ctx).enqueueUniqueWork("ricordi", ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<Postino>().setConstraints(rete).setInputData(workDataOf("ricordi" to "${java.time.LocalDate.now()}"))
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.MINUTES).build())
 
         fun trascrivi(ctx: Context, slug: String) = WorkManager.getInstance(ctx).enqueueUniqueWork("trascrivi-$slug", ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<Postino>().setConstraints(rete).setInputData(workDataOf("trascrivi" to slug))

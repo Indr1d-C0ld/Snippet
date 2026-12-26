@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Scorciatoia. Scritto da strumenti/icone.py -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FBFCFD" android:pathData="M0,0h108v108h-108z" />
+    <path android:fillColor="#1A2350" android:pathData="M48,33h12v3h-12zM45,36h3v3h-3zM60,36h3v3h-3zM45,39h3v3h-3zM60,39h3v3h-3zM45,42h3v3h-3zM60,42h3v3h-3zM45,45h3v3h-3zM60,45h3v3h-3zM45,48h3v3h-3zM60,48h3v3h-3zM39,51h3v3h-3zM45,51h3v3h-3zM60,51h3v3h-3zM66,51h3v3h-3zM39,54h3v3h-3zM45,54h3v3h-3zM60,54h3v3h-3zM66,54h3v3h-3zM39,57h3v3h-3zM48,57h12v3h-12zM66,57h3v3h-3zM39,60h6v3h-6zM63,60h6v3h-6zM45,63h18v3h-18zM51,66h6v3h-6zM51,69h6v3h-6zM45,72h18v3h-18z" />
+    <path android:fillColor="#A6B4D6" android:pathData="M48,36h6v3h-6zM48,39h6v3h-6zM48,42h6v3h-6zM48,45h6v3h-6zM48,48h6v3h-6zM48,51h6v3h-6zM48,54h6v3h-6z" />
+    <path android:fillColor="#C4213D" android:pathData="M54,36h6v3h-6zM54,39h6v3h-6zM54,42h6v3h-6zM54,45h6v3h-6zM54,48h6v3h-6zM54,51h6v3h-6zM54,54h6v3h-6z" />
+</vector>

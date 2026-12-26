@@ -12,7 +12,7 @@ declare(strict_types=1);
  * (lib_access.php). Stessi limiti ai tentativi e stesso registro del sito.
  *
  * Senza gettone:  info, pair, login
- * Letture (GET):  me, today, list, entry, file
+ * Letture (GET):  me, today, list, entry, file, places
  * Scritture:      save, transcribe, logout
  *
  * Niente sessione PHP ne' cookie: un gettone in un'intestazione non parte da
@@ -233,6 +233,24 @@ switch ($a) {
                 'day' => local_ymd((string)$o['created_at']), 'cited' => (int)$o['cited'] === 1];
     }
     ok(['entry' => a_entries($db, [$x])[0] + ['raw' => (string)$x['raw']], 'notes' => $notes, 'related' => $rel]);
+  }
+
+  // I luoghi gia' usati, coi punti in cui lo sono stati: a riconoscere dove si e'
+  // ci pensa il telefono, senza mandare qui la posizione prima di salvare.
+  case 'places': {
+    $pts = [];
+    $r = $db->query("SELECT place, lat, lon FROM entries WHERE place <> '' AND lat IS NOT NULL AND archived = 0
+                     GROUP BY place COLLATE NOCASE, lat, lon ORDER BY MAX(created_at) DESC LIMIT 1000");
+    while ($x = $r->fetchArray(SQLITE3_ASSOC)) {
+      $k = mb_strtolower((string)$x['place'], 'UTF-8');
+      if (count($pts[$k] ?? []) < 20) $pts[$k][] = [(float)$x['lat'], (float)$x['lon']];
+    }
+    $out = [];
+    foreach (places_list($db) as $p) {
+      if (preg_match('/^-?\d+\.\d+, -?\d+\.\d+$/', (string)$p['place'])) continue;   // solo coordinate: non e' un nome
+      $out[] = ['name' => (string)$p['place'], 'n' => (int)$p['n'], 'at' => $pts[mb_strtolower((string)$p['place'], 'UTF-8')] ?? []];
+    }
+    ok(['near' => PLACE_NEAR, 'places' => $out]);
   }
 
   case 'file':

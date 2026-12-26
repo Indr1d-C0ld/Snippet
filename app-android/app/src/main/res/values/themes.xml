@@ -3,4 +3,9 @@
     <style name="Theme.Snippet" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/carta</item>
     </style>
+    <!-- Il pannello del vocale: si vede quello che c'e' sotto. -->
+    <style name="Theme.Snippet.Pannello" parent="Theme.Snippet">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
 </resources>

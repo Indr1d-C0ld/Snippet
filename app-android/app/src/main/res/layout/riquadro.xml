@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/riquadro_fondo" android:gravity="center_vertical" android:minHeight="48dp" android:orientation="horizontal">
+
+    <TextView android:id="@+id/invito" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="4"
+        android:background="?android:attr/selectableItemBackground" android:ellipsize="end" android:fontFamily="serif" android:gravity="center_vertical" android:maxLines="2"
+        android:paddingStart="16dp" android:paddingEnd="8dp" android:text="@string/invito" android:textColor="@color/tenue" android:textSize="16sp" />
+    <ImageView android:id="@+id/scrivi" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+        android:background="?android:attr/selectableItemBackground" android:contentDescription="@string/scrivi_lungo"
+        android:scaleType="center" android:src="@drawable/w_scrivi"
+        android:visibility="gone" />
+    <ImageView android:id="@+id/scatta" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+        android:background="?android:attr/selectableItemBackground" android:contentDescription="@string/scatta_lungo"
+        android:scaleType="center" android:src="@drawable/w_scatta" />
+    <ImageView android:id="@+id/vocale" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+        android:background="?android:attr/selectableItemBackground" android:contentDescription="@string/vocale_lungo"
+        android:scaleType="center" android:src="@drawable/w_vocale" />
+</LinearLayout>
